@@ -1,0 +1,380 @@
+import { useEffect, useState } from 'react'
+import { supabase } from './supabaseClient'
+import { BookOpen, Plus, Pencil, Trash2, X, Search } from 'lucide-react'
+
+export default function Clases({ user }) {
+  const rol = user?.app_metadata?.rol || 'admin'
+  const esSuperAdmin = rol === 'super_admin'
+  const miIglesiaId = user?.app_metadata?.iglesia_id || null
+
+  const [clases, setClases] = useState([])
+  const [iglesias, setIglesias] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [busqueda, setBusqueda] = useState('')
+  const [errorMsg, setErrorMsg] = useState('')
+
+  const [modalAbierto, setModalAbierto] = useState(false)
+  const [editandoId, setEditandoId] = useState(null)
+  const [guardando, setGuardando] = useState(false)
+  const [form, setForm] = useState({
+    nombre: '',
+    edad_min: '',
+    edad_max: '',
+    activo: true,
+    iglesia_id: esSuperAdmin ? '' : miIglesiaId || '',
+  })
+
+  const cargarIglesias = async () => {
+    if (!esSuperAdmin) return
+    const { data } = await supabase
+      .from('iglesias')
+      .select('id, nombre')
+      .order('nombre', { ascending: true })
+    setIglesias(data || [])
+  }
+
+  const cargarClases = async () => {
+    setLoading(true)
+    setErrorMsg('')
+    let query = supabase
+      .from('clases')
+      .select('*, iglesias(id, nombre)')
+      .order('edad_min', { ascending: true, nullsFirst: false })
+      .order('nombre', { ascending: true })
+
+    if (busqueda.trim() !== '') {
+      query = query.ilike('nombre', `%${busqueda.trim()}%`)
+    }
+
+    const { data, error } = await query
+    if (error) {
+      setErrorMsg('Error al cargar clases: ' + error.message)
+    } else {
+      setClases(data || [])
+    }
+    setLoading(false)
+  }
+
+  useEffect(() => {
+    cargarIglesias()
+  }, [esSuperAdmin])
+
+  useEffect(() => {
+    const timer = setTimeout(cargarClases, 300)
+    return () => clearTimeout(timer)
+  }, [busqueda])
+
+  const abrirNuevo = () => {
+    setErrorMsg('')
+    setEditandoId(null)
+    setForm({
+      nombre: '',
+      edad_min: '',
+      edad_max: '',
+      activo: true,
+      iglesia_id: esSuperAdmin ? (iglesias[0]?.id || '') : miIglesiaId || '',
+    })
+    setModalAbierto(true)
+  }
+
+  const abrirEditar = (clase) => {
+    setErrorMsg('')
+    setEditandoId(clase.id)
+    setForm({
+      nombre: clase.nombre || '',
+      edad_min: clase.edad_min ?? '',
+      edad_max: clase.edad_max ?? '',
+      activo: clase.activo ?? true,
+      iglesia_id: clase.iglesia_id || '',
+    })
+    setModalAbierto(true)
+  }
+
+  const cerrarModal = () => {
+    setModalAbierto(false)
+    setErrorMsg('')
+  }
+
+  const guardarClase = async (e) => {
+    e.preventDefault()
+    setErrorMsg('')
+
+    const edadMin = form.edad_min !== '' ? parseInt(form.edad_min, 10) : null
+    const edadMax = form.edad_max !== '' ? parseInt(form.edad_max, 10) : null
+
+    if (edadMin !== null && edadMax !== null && edadMin > edadMax) {
+      setErrorMsg('La edad mínima no puede ser mayor que la edad máxima.')
+      return
+    }
+
+    const iglesiaFinal = esSuperAdmin ? form.iglesia_id : miIglesiaId
+    if (!iglesiaFinal) {
+      setErrorMsg('Debes seleccionar una iglesia.')
+      return
+    }
+
+    setGuardando(true)
+    const payload = {
+      nombre: form.nombre.trim(),
+      edad_min: edadMin,
+      edad_max: edadMax,
+      activo: form.activo,
+      iglesia_id: iglesiaFinal,
+    }
+
+    let error
+    if (editandoId) {
+      const res = await supabase.from('clases').update(payload).eq('id', editandoId)
+      error = res.error
+    } else {
+      const res = await supabase.from('clases').insert([payload])
+      error = res.error
+    }
+
+    setGuardando(false)
+    if (error) {
+      setErrorMsg('Error al guardar: ' + error.message)
+    } else {
+      setModalAbierto(false)
+      cargarClases()
+    }
+  }
+
+  const eliminarClase = async (id, nombre) => {
+    if (!window.confirm(`¿Seguro que deseas eliminar la clase "${nombre}"?`)) return
+    const { error } = await supabase.from('clases').delete().eq('id', id)
+    if (error) {
+      setErrorMsg('Error al eliminar: ' + error.message)
+    } else {
+      cargarClases()
+    }
+  }
+
+  const formatearRango = (min, max) => {
+    if (min !== null && max !== null) return `${min} a ${max} años`
+    if (min !== null) return `${min}+ años`
+    if (max !== null) return `Hasta ${max} años`
+    return 'Sin rango definido'
+  }
+
+  return (
+    <div>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
+            <BookOpen className="text-indigo-600" size={26} />
+            Clases
+          </h1>
+          <p className="text-sm text-slate-500 mt-1">
+            {clases.length} {clases.length === 1 ? 'clase registrada' : 'clases registradas'} por rango de edad
+          </p>
+        </div>
+
+        <button
+          onClick={abrirNuevo}
+          className="inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-4 py-2.5 rounded-lg transition shadow-sm"
+        >
+          <Plus size={18} />
+          Nueva Clase
+        </button>
+      </div>
+
+      <div className="relative mb-5">
+        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+        <input
+          type="text"
+          value={busqueda}
+          onChange={(e) => setBusqueda(e.target.value)}
+          placeholder="Buscar clase por nombre..."
+          className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm"
+        />
+      </div>
+
+      {errorMsg && !modalAbierto && (
+        <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
+          {errorMsg}
+        </div>
+      )}
+
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        {loading ? (
+          <div className="p-8 text-center text-slate-500 text-sm">Cargando clases...</div>
+        ) : clases.length === 0 ? (
+          <div className="p-8 text-center text-slate-500 text-sm">Aún no hay clases registradas.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                  <th className="py-3 px-4">Clase</th>
+                  <th className="py-3 px-4">Rango de edad</th>
+                  {esSuperAdmin && <th className="py-3 px-4">Iglesia</th>}
+                  <th className="py-3 px-4">Estado</th>
+                  <th className="py-3 px-4 text-right">Acciones</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-sm">
+                {clases.map((clase) => (
+                  <tr key={clase.id} className="hover:bg-slate-50 transition">
+                    <td className="py-3 px-4 font-medium text-slate-800">{clase.nombre}</td>
+                    <td className="py-3 px-4 text-slate-600">
+                      {formatearRango(clase.edad_min, clase.edad_max)}
+                    </td>
+                    {esSuperAdmin && (
+                      <td className="py-3 px-4 text-slate-600">
+                        {clase.iglesias?.nombre || '-'}
+                      </td>
+                    )}
+                    <td className="py-3 px-4">
+                      <span
+                        className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                          clase.activo ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {clase.activo ? 'Activa' : 'Inactiva'}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          onClick={() => abrirEditar(clase)}
+                          className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition"
+                        >
+                          <Pencil size={16} />
+                        </button>
+                        <button
+                          onClick={() => eliminarClase(clase.id, clase.nombre)}
+                          className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {modalAbierto && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
+              <h2 className="text-lg font-bold text-slate-800">
+                {editandoId ? 'Editar Clase' : 'Nueva Clase'}
+              </h2>
+              <button onClick={cerrarModal} className="text-slate-400 hover:text-slate-600">
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={guardarClase} className="p-6 space-y-4">
+              {errorMsg && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
+                  {errorMsg}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Nombre de la clase *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={form.nombre}
+                  onChange={(e) => setForm({ ...form, nombre: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  placeholder="Ej. Corderitos, Jóvenes, Adultos"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    Edad mínima
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="120"
+                    value={form.edad_min}
+                    onChange={(e) => setForm({ ...form, edad_min: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    placeholder="Ej. 6"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    Edad máxima
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="120"
+                    value={form.edad_max}
+                    onChange={(e) => setForm({ ...form, edad_max: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    placeholder="Ej. 11"
+                  />
+                </div>
+              </div>
+
+              {esSuperAdmin && (
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    Iglesia *
+                  </label>
+                  <select
+                    required
+                    value={form.iglesia_id}
+                    onChange={(e) => setForm({ ...form, iglesia_id: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option value="">Selecciona una iglesia...</option>
+                    {iglesias.map((ig) => (
+                      <option key={ig.id} value={ig.id}>
+                        {ig.nombre}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Estado</label>
+                <select
+                  value={form.activo ? 'true' : 'false'}
+                  onChange={(e) => setForm({ ...form, activo: e.target.value === 'true' })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option value="true">Activa</option>
+                  <option value="false">Inactiva</option>
+                </select>
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={cerrarModal}
+                  className="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={guardando}
+                  className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg disabled:opacity-50"
+                >
+                  {guardando ? 'Guardando...' : editandoId ? 'Actualizar' : 'Guardar'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
