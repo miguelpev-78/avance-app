@@ -55,10 +55,14 @@ export default function App() {
     return <Login />
   }
 
-  const user = session.user
-  const rol = user?.app_metadata?.rol || 'admin'
+  const rol = user?.app_metadata?.rol || 'maestro' // evita dar admin por defecto si falta el dato
   const esSuperAdmin = rol === 'super_admin'
-  const iglesiaId = user?.app_metadata?.iglesia_id || null
+  const esAdminIglesia = rol === 'admin' || rol === 'admin_iglesia'
+  const etiquetaRol = esSuperAdmin
+    ? 'Super Admin'
+    : esAdminIglesia
+    ? 'Admin Iglesia'
+    : 'Maestro'
 
   const irA = (tab) => {
     setActiveTab(tab)
@@ -103,9 +107,7 @@ export default function App() {
         <div className="p-6 border-b border-slate-800 flex items-center justify-between">
           <div>
             <h1 className="text-xl font-bold tracking-tight">APPAVANCE</h1>
-            <p className="text-xs text-slate-400 mt-1 capitalize">
-              {esSuperAdmin ? 'Super Admin' : 'Admin Iglesia'}
-            </p>
+            <p className="text-xs text-slate-400 mt-1">{etiquetaRol}</p>
           </div>
           <button
             onClick={() => setMenuAbierto(false)}
@@ -174,9 +176,7 @@ export default function App() {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mt-6">
               <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
                 <p className="text-xs text-slate-500 uppercase font-semibold">Rol actual</p>
-                <p className="text-lg font-bold text-indigo-600 mt-2">
-                  {esSuperAdmin ? 'Super Admin' : 'Admin Local'}
-                </p>
+                <p className="text-lg font-bold text-indigo-600 mt-2">{etiquetaRol}</p>
               </div>
 
               {iglesiaId && (
@@ -195,7 +195,7 @@ export default function App() {
         {activeTab === 'miembros' && <Miembros user={user} />}
         {activeTab === 'clases' && <Clases user={user} />}
         {activeTab === 'ministerios' && <Ministerios user={user} />}
-        {activeTab === 'asistencia' && (<Asistencia iglesiaId={iglesiaId} userRol={rol} />)}
+        {activeTab === 'asistencia' && (<Asistencia iglesiaId={iglesiaId} userRol={rol} userId={user.id} />)}
       </main>
     </div>
   )
