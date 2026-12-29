@@ -152,7 +152,7 @@ export default function Asistencia({ iglesiaId }) {
           .from("miembros")
           .select("*")
           .eq("iglesia_id", idIglesia)
-          .order("nombre_completo"),
+          /*.order("nombre_completo")*/,
         supabase
           .from("cultos_asistencia")
           .select("*")
