@@ -99,6 +99,7 @@ export default function Asistencia({ iglesiaId, userRol = "admin" }) {
   const [catalogoCultos, setCatalogoCultos] = useState([]);
   const [clases, setClases] = useState([]);
   const [miembros, setMiembros] = useState([]);
+  const [miembrosDeClaseIds, setMiembrosDeClaseIds] = useState(null); // null = mostrar todos
 
   // Historiales
   const [historialCultos, setHistorialCultos] = useState([]);
@@ -111,7 +112,8 @@ export default function Asistencia({ iglesiaId, userRol = "admin" }) {
   const [editingCultoId, setEditingCultoId] = useState(null);
   const [cultoForm, setCultoForm] = useState(CULTOS_INICIAL());
 
-  // Form Lista nominal (Clases y Reuniones)
+  // Form Lista nominal (Clases y Reuniones) + estado de edición
+  const [editingListaId, setEditingListaId] = useState(null);
   const [listaForm, setListaForm] = useState(LISTA_INICIAL());
   const [presentes, setPresentes] = useState({});
   const [busquedaMiembro, setBusquedaMiembro] = useState("");
@@ -205,7 +207,6 @@ export default function Asistencia({ iglesiaId, userRol = "admin" }) {
       if (resCatalogo.data) setCatalogoCultos(resCatalogo.data);
       if (resClases.data) setClases(resClases.data);
       if (resMiembros.data) {
-        // Ordenar alfabéticamente usando el nombre resuelto
         const ordenados = [...resMiembros.data].sort((a, b) =>
           obtenerNombreMiembro(a).localeCompare(obtenerNombreMiembro(b), "es")
         );
@@ -225,6 +226,41 @@ export default function Asistencia({ iglesiaId, userRol = "admin" }) {
     if (iglesiaActivaId) cargarDatos(iglesiaActivaId);
   }, [iglesiaActivaId]);
 
+  // Filtrar miembros automáticamente al seleccionar una clase
+  useEffect(() => {
+    const cargarAlumnosClase = async () => {
+      if (listaForm.tipo !== "clase" || !listaForm.clase_id) {
+        setMiembrosDeClaseIds(null);
+        return;
+      }
+
+      // 1. Intenta leer desde la tabla intermedia 'clase_miembros'
+      // (Si en tu BD se llama distinto, cámbialo aquí)
+      const { data, error: err } = await supabase
+        .from("clase_miembros")
+        .select("miembro_id")
+        .eq("clase_id", listaForm.clase_id);
+
+      if (!err && data) {
+        setMiembrosDeClaseIds(data.map((r) => r.miembro_id));
+        return;
+      }
+
+      // 2. Respaldo: si no existe tabla intermedia, filtra si 'miembros' tiene 'clase_id'
+      const filtradosDirectos = miembros
+        .filter((m) => m.clase_id === listaForm.clase_id)
+        .map((m) => m.id);
+
+      if (filtradosDirectos.length > 0) {
+        setMiembrosDeClaseIds(filtradosDirectos);
+      } else {
+        setMiembrosDeClaseIds(null);
+      }
+    };
+
+    cargarAlumnosClase();
+  }, [listaForm.tipo, listaForm.clase_id, miembros]);
+
   const opcionesServicios = useMemo(() => {
     if (catalogoCultos.length > 0) {
       return catalogoCultos.map((c) => c.nombre);
@@ -243,9 +279,11 @@ export default function Asistencia({ iglesiaId, userRol = "admin" }) {
   };
 
   const limpiarListaForm = () => {
+    setEditingListaId(null);
     setListaForm(LISTA_INICIAL());
     setPresentes({});
     setBusquedaMiembro("");
+    setMiembrosDeClaseIds(null);
     setError("");
   };
 
@@ -272,6 +310,28 @@ export default function Asistencia({ iglesiaId, userRol = "admin" }) {
       bautismos: registro.bautismos ?? 0,
       notas: registro.notas || "",
     });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  // Cargar una lista en el formulario para editarla
+  const iniciarEdicionLista = (sesion) => {
+    if (!puedeEditar) return;
+    setEditingListaId(sesion.id);
+    setListaForm({
+      fecha: sesion.fecha || getHoy(),
+      tipo: sesion.tipo || "clase",
+      clase_id: sesion.clase_id || "",
+      titulo: sesion.titulo || "",
+      invitados_varones: sesion.invitados_varones ?? 0,
+      invitados_mujeres: sesion.invitados_mujeres ?? 0,
+      notas: sesion.notas || "",
+    });
+
+    const marcados = {};
+    (sesion.sesiones_lista_detalle || []).forEach((d) => {
+      if (d.presente !== false) marcados[d.miembro_id] = true;
+    });
+    setPresentes(marcados);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -357,7 +417,7 @@ export default function Asistencia({ iglesiaId, userRol = "admin" }) {
     }
   };
 
-  // Guardar lista nominal (Clases / Reuniones)
+  // Guardar o actualizar lista nominal (Clases / Reuniones)
   const guardarLista = async (e) => {
     e.preventDefault();
     if (!iglesiaActivaId) return;
@@ -379,25 +439,46 @@ export default function Asistencia({ iglesiaId, userRol = "admin" }) {
     setSaving(true);
     setError("");
     try {
-      const { data: sesion, error: errSesion } = await supabase
-        .from("sesiones_lista")
-        .insert({
-          iglesia_id: iglesiaActivaId,
-          fecha: listaForm.fecha,
-          tipo: listaForm.tipo,
-          clase_id: listaForm.tipo === "clase" ? listaForm.clase_id : null,
-          titulo: tituloFinal,
-          invitados_varones: Number(listaForm.invitados_varones) || 0,
-          invitados_mujeres: Number(listaForm.invitados_mujeres) || 0,
-          notas: listaForm.notas.trim() || null,
-        })
-        .select()
-        .single();
-      if (errSesion) throw errSesion;
+      let sesionId = editingListaId;
+      const payload = {
+        iglesia_id: iglesiaActivaId,
+        fecha: listaForm.fecha,
+        tipo: listaForm.tipo,
+        clase_id: listaForm.tipo === "clase" ? listaForm.clase_id : null,
+        titulo: tituloFinal,
+        invitados_varones: Number(listaForm.invitados_varones) || 0,
+        invitados_mujeres: Number(listaForm.invitados_mujeres) || 0,
+        notas: listaForm.notas.trim() || null,
+      };
+
+      if (editingListaId) {
+        if (!puedeEditar) {
+          throw new Error("No tienes privilegios para editar listas.");
+        }
+        const { error: errUpd } = await supabase
+          .from("sesiones_lista")
+          .update(payload)
+          .eq("id", editingListaId)
+          .eq("iglesia_id", iglesiaActivaId);
+        if (errUpd) throw errUpd;
+
+        await supabase
+          .from("sesiones_lista_detalle")
+          .delete()
+          .eq("sesion_id", editingListaId);
+      } else {
+        const { data: sesion, error: errSesion } = await supabase
+          .from("sesiones_lista")
+          .insert(payload)
+          .select()
+          .single();
+        if (errSesion) throw errSesion;
+        sesionId = sesion.id;
+      }
 
       if (idsPresentes.length > 0) {
         const rows = idsPresentes.map((miembro_id) => ({
-          sesion_id: sesion.id,
+          sesion_id: sesionId,
           miembro_id,
           presente: true,
         }));
@@ -407,9 +488,14 @@ export default function Asistencia({ iglesiaId, userRol = "admin" }) {
         if (errDet) throw errDet;
       }
 
+      const eraEdicion = !!editingListaId;
       limpiarListaForm();
       await cargarDatos(iglesiaActivaId);
-      flashMsg("Lista de asistencia guardada.");
+      flashMsg(
+        eraEdicion
+          ? "Lista de asistencia actualizada."
+          : "Lista de asistencia guardada."
+      );
     } catch (e) {
       setError("Error al guardar lista: " + e.message);
     } finally {
@@ -465,17 +551,25 @@ export default function Asistencia({ iglesiaId, userRol = "admin" }) {
       if (tabla === "cultos_asistencia" && editingCultoId === id) {
         limpiarCultoForm();
       }
+      if (tabla === "sesiones_lista" && editingListaId === id) {
+        limpiarListaForm();
+      }
       cargarDatos(iglesiaActivaId);
     }
   };
 
   const miembrosFiltrados = useMemo(() => {
+    const base =
+      listaForm.tipo === "clase" && miembrosDeClaseIds !== null
+        ? miembros.filter((m) => miembrosDeClaseIds.includes(m.id))
+        : miembros;
+
     const q = normalizar(busquedaMiembro.trim());
-    if (!q) return miembros;
-    return miembros.filter((m) =>
+    if (!q) return base;
+    return base.filter((m) =>
       normalizar(obtenerNombreMiembro(m)).includes(q)
     );
-  }, [miembros, busquedaMiembro]);
+  }, [miembros, busquedaMiembro, listaForm.tipo, miembrosDeClaseIds]);
 
   const totalPresentes = Object.values(presentes).filter(Boolean).length;
 
@@ -829,8 +923,18 @@ export default function Asistencia({ iglesiaId, userRol = "admin" }) {
             className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 shadow-sm space-y-4"
           >
             <h2 className="text-lg font-semibold text-slate-800">
-              Pasar Lista — Clases y Reuniones
+              {editingListaId
+                ? "Editando Lista — Clases y Reuniones"
+                : "Pasar Lista — Clases y Reuniones"}
             </h2>
+
+            {editingListaId && (
+              <div className="bg-amber-50 border border-amber-200 text-amber-800 px-3 py-2 rounded-lg text-xs">
+                Estás editando una lista existente. Realiza los cambios y
+                presiona <strong>Actualizar Lista</strong> o{" "}
+                <strong>Cancelar</strong>.
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
@@ -1015,7 +1119,7 @@ export default function Asistencia({ iglesiaId, userRol = "admin" }) {
                 className="px-4 py-2.5 border border-slate-300 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50 flex items-center gap-1.5"
               >
                 <RotateCcw className="w-4 h-4" />
-                Limpiar
+                {editingListaId ? "Cancelar" : "Limpiar"}
               </button>
               <button
                 type="submit"
@@ -1023,7 +1127,11 @@ export default function Asistencia({ iglesiaId, userRol = "admin" }) {
                 className="px-5 py-2.5 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 flex items-center gap-2 disabled:opacity-60"
               >
                 <Save className="w-4 h-4" />
-                {saving ? "Guardando..." : "Guardar Lista"}
+                {saving
+                  ? "Guardando..."
+                  : editingListaId
+                  ? "Actualizar Lista"
+                  : "Guardar Lista"}
               </button>
             </div>
           </form>
@@ -1043,7 +1151,7 @@ export default function Asistencia({ iglesiaId, userRol = "admin" }) {
                     <th className="px-4 py-2">Miembros presentes</th>
                     <th className="px-4 py-2">Inv. (V/M)</th>
                     {puedeEditar && (
-                      <th className="px-4 py-2 text-right">Acción</th>
+                      <th className="px-4 py-2 text-right">Acciones</th>
                     )}
                   </tr>
                 </thead>
@@ -1072,7 +1180,14 @@ export default function Asistencia({ iglesiaId, userRol = "admin" }) {
                           {s.invitados_varones} / {s.invitados_mujeres}
                         </td>
                         {puedeEditar && (
-                          <td className="px-4 py-2.5 text-right">
+                          <td className="px-4 py-2.5 text-right whitespace-nowrap space-x-3">
+                            <button
+                              onClick={() => iniciarEdicionLista(s)}
+                              className="text-indigo-600 hover:text-indigo-800"
+                              title="Editar lista"
+                            >
+                              <Pencil className="w-4 h-4 inline" />
+                            </button>
                             <button
                               onClick={() =>
                                 eliminarRegistro("sesiones_lista", s.id)
