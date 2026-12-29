@@ -11,6 +11,8 @@ import {
   Save,
   Trash2,
   Search,
+  Pencil,
+  RotateCcw,
 } from "lucide-react";
 
 const SERVICIOS_BASE = [
@@ -20,12 +22,76 @@ const SERVICIOS_BASE = [
   "Sociedad de Jóvenes",
 ];
 
-export default function Asistencia({ iglesiaId }) {
+// Helper para mostrar el nombre sin importar cómo se llame la columna en Supabase
+const obtenerNombreMiembro = (m) => {
+  if (!m) return "Sin nombre";
+  if (m.nombre_completo) return m.nombre_completo;
+  const nom = m.nombre || m.nombres || m.primer_nombre || "";
+  const ape = m.apellido || m.apellidos || m.primer_apellido || "";
+  const combinado = `${nom} ${ape}`.trim();
+  if (combinado) return combinado;
+  return m.email || m.correo || `Miembro (${String(m.id).slice(0, 6)})`;
+};
+
+const normalizar = (txt = "") =>
+  String(txt)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+const getHoy = () => new Date().toISOString().split("T")[0];
+
+const CULTOS_INICIAL = () => ({
+  fecha: getHoy(),
+  servicio: "Culto Domingo AM",
+  servicio_otro: "",
+  varones: 0,
+  mujeres: 0,
+  ninos: 0,
+  redes_sociales: 0,
+  invitados_varones: 0,
+  invitados_mujeres: 0,
+  salvos: 0,
+  bautismos: 0,
+  notas: "",
+});
+
+const LISTA_INICIAL = () => ({
+  fecha: getHoy(),
+  tipo: "clase",
+  clase_id: "",
+  titulo: "",
+  invitados_varones: 0,
+  invitados_mujeres: 0,
+  notas: "",
+});
+
+const ANUAL_INICIAL = () => ({
+  fecha_corte: getHoy(),
+  periodo: `${new Date().getFullYear()}`,
+  cant_estudios_casas: 0,
+  asistencia_estudios_casas: 0,
+  iglesias_satelites: 0,
+  asistencia_iglesias_satelites: 0,
+  nuevas_iglesias: 0,
+  asistencia_misiones_locales: 0,
+  estudiantes_fuente_luz: 0,
+  estudiantes_seminario: 0,
+  estudiantes_instituto: 0,
+  notas: "",
+});
+
+export default function Asistencia({ iglesiaId, userRol = "admin" }) {
   const [tab, setTab] = useState("cultos"); // 'cultos' | 'lista' | 'anual'
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [okMsg, setOkMsg] = useState("");
+
+  // Permiso para editar / eliminar registros
+  const puedeEditar = ["admin", "admin_iglesia", "super_admin"].includes(
+    String(userRol).toLowerCase()
+  );
 
   // Datos generales por iglesia
   const [iglesiaActivaId, setIglesiaActivaId] = useState(iglesiaId || "");
@@ -39,52 +105,19 @@ export default function Asistencia({ iglesiaId }) {
   const [historialListas, setHistorialListas] = useState([]);
   const [historialAnual, setHistorialAnual] = useState([]);
 
-  // Form Cultos / Especiales
+  // Form Cultos / Especiales + estado de edición
   const [nuevoCultoNombre, setNuevoCultoNombre] = useState("");
   const [showAddCulto, setShowAddCulto] = useState(false);
-  const [cultoForm, setCultoForm] = useState({
-    fecha: new Date().toISOString().split("T")[0],
-    servicio: "Culto Domingo AM",
-    servicio_otro: "",
-    varones: 0,
-    mujeres: 0,
-    ninos: 0,
-    redes_sociales: 0,
-    invitados_varones: 0,
-    invitados_mujeres: 0,
-    salvos: 0,
-    bautismos: 0,
-    notas: "",
-  });
+  const [editingCultoId, setEditingCultoId] = useState(null);
+  const [cultoForm, setCultoForm] = useState(CULTOS_INICIAL());
 
   // Form Lista nominal (Clases y Reuniones)
-  const [listaForm, setListaForm] = useState({
-    fecha: new Date().toISOString().split("T")[0],
-    tipo: "clase", // 'clase' | 'reunion'
-    clase_id: "",
-    titulo: "",
-    invitados_varones: 0,
-    invitados_mujeres: 0,
-    notas: "",
-  });
-  const [presentes, setPresentes] = useState({}); // { miembro_id: true/false }
+  const [listaForm, setListaForm] = useState(LISTA_INICIAL());
+  const [presentes, setPresentes] = useState({});
   const [busquedaMiembro, setBusquedaMiembro] = useState("");
 
   // Form Informe Anual
-  const [anualForm, setAnualForm] = useState({
-    fecha_corte: new Date().toISOString().split("T")[0],
-    periodo: `${new Date().getFullYear()}`,
-    cant_estudios_casas: 0,
-    asistencia_estudios_casas: 0,
-    iglesias_satelites: 0,
-    asistencia_iglesias_satelites: 0,
-    nuevas_iglesias: 0,
-    asistencia_misiones_locales: 0,
-    estudiantes_fuente_luz: 0,
-    estudiantes_seminario: 0,
-    estudiantes_instituto: 0,
-    notas: "",
-  });
+  const [anualForm, setAnualForm] = useState(ANUAL_INICIAL());
 
   const flashMsg = (msg) => {
     setOkMsg(msg);
@@ -92,24 +125,25 @@ export default function Asistencia({ iglesiaId }) {
     setTimeout(() => setOkMsg(""), 3500);
   };
 
-    // Cargar iglesia activa automáticamente desde la sesión del usuario
-    useEffect(() => {
+  // Cargar iglesia activa automáticamente desde la sesión
+  useEffect(() => {
     const inicializarIglesia = async () => {
       if (iglesiaId) {
         setIglesiaActivaId(iglesiaId);
         return;
       }
 
-      // 1. Intentar obtener el iglesia_id desde el usuario autenticado en Supabase
-      const { data: { user } } = await supabase.auth.getUser();
-      const userIglesiaId = user?.app_metadata?.iglesia_id || user?.user_metadata?.iglesia_id;
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      const userIglesiaId =
+        user?.app_metadata?.iglesia_id || user?.user_metadata?.iglesia_id;
 
       if (userIglesiaId) {
         setIglesiaActivaId(userIglesiaId);
         return;
       }
 
-      // 2. Solo si el usuario NO tiene iglesia asignada (ej. superadmin), cargar la lista
       const { data } = await supabase
         .from("iglesias")
         .select("id, nombre")
@@ -121,9 +155,8 @@ export default function Asistencia({ iglesiaId }) {
     };
 
     inicializarIglesia();
-    }, [iglesiaId]);
+  }, [iglesiaId]);
 
-  // Cargar datos dependientes de la iglesia
   const cargarDatos = async (idIglesia) => {
     if (!idIglesia) return;
     setLoading(true);
@@ -148,11 +181,7 @@ export default function Asistencia({ iglesiaId }) {
           .select("*")
           .eq("iglesia_id", idIglesia)
           .order("nombre"),
-        supabase
-          .from("miembros")
-          .select("*")
-          .eq("iglesia_id", idIglesia)
-          /*.order("nombre_completo")*/,
+        supabase.from("miembros").select("*").eq("iglesia_id", idIglesia),
         supabase
           .from("cultos_asistencia")
           .select("*")
@@ -175,7 +204,13 @@ export default function Asistencia({ iglesiaId }) {
 
       if (resCatalogo.data) setCatalogoCultos(resCatalogo.data);
       if (resClases.data) setClases(resClases.data);
-      if (resMiembros.data) setMiembros(resMiembros.data);
+      if (resMiembros.data) {
+        // Ordenar alfabéticamente usando el nombre resuelto
+        const ordenados = [...resMiembros.data].sort((a, b) =>
+          obtenerNombreMiembro(a).localeCompare(obtenerNombreMiembro(b), "es")
+        );
+        setMiembros(ordenados);
+      }
       if (resCultos.data) setHistorialCultos(resCultos.data);
       if (resListas.data) setHistorialListas(resListas.data);
       if (resAnual.data) setHistorialAnual(resAnual.data);
@@ -196,6 +231,49 @@ export default function Asistencia({ iglesiaId }) {
     }
     return SERVICIOS_BASE;
   }, [catalogoCultos]);
+
+  // Limpiar / cancelar formularios
+  const limpiarCultoForm = () => {
+    setEditingCultoId(null);
+    setCultoForm({
+      ...CULTOS_INICIAL(),
+      servicio: opcionesServicios[0] || "Culto Domingo AM",
+    });
+    setError("");
+  };
+
+  const limpiarListaForm = () => {
+    setListaForm(LISTA_INICIAL());
+    setPresentes({});
+    setBusquedaMiembro("");
+    setError("");
+  };
+
+  const limpiarAnualForm = () => {
+    setAnualForm(ANUAL_INICIAL());
+    setError("");
+  };
+
+  // Cargar un culto en el formulario para editarlo
+  const iniciarEdicionCulto = (registro) => {
+    if (!puedeEditar) return;
+    setEditingCultoId(registro.id);
+    setCultoForm({
+      fecha: registro.fecha || getHoy(),
+      servicio: registro.servicio || "Culto Domingo AM",
+      servicio_otro: registro.servicio_otro || "",
+      varones: registro.varones ?? 0,
+      mujeres: registro.mujeres ?? 0,
+      ninos: registro.ninos ?? 0,
+      redes_sociales: registro.redes_sociales ?? 0,
+      invitados_varones: registro.invitados_varones ?? 0,
+      invitados_mujeres: registro.invitados_mujeres ?? 0,
+      salvos: registro.salvos ?? 0,
+      bautismos: registro.bautismos ?? 0,
+      notas: registro.notas || "",
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   // Agregar nuevo culto al catálogo de ESTA iglesia
   const agregarCultoCatalogo = async () => {
@@ -221,7 +299,7 @@ export default function Asistencia({ iglesiaId }) {
     }
   };
 
-  // Guardar asistencia de Culto / Especial
+  // Guardar o actualizar Culto / Especial
   const guardarCulto = async (e) => {
     e.preventDefault();
     if (!iglesiaActivaId) return;
@@ -233,7 +311,7 @@ export default function Asistencia({ iglesiaId }) {
     setError("");
     try {
       const matched = catalogoCultos.find((c) => c.nombre === cultoForm.servicio);
-      const { error: err } = await supabase.from("cultos_asistencia").insert({
+      const payload = {
         iglesia_id: iglesiaActivaId,
         culto_id: matched ? matched.id : null,
         fecha: cultoForm.fecha,
@@ -249,23 +327,29 @@ export default function Asistencia({ iglesiaId }) {
         salvos: Number(cultoForm.salvos) || 0,
         bautismos: Number(cultoForm.bautismos) || 0,
         notas: cultoForm.notas.trim() || null,
-      });
-      if (err) throw err;
-      setCultoForm({
-        ...cultoForm,
-        servicio_otro: "",
-        varones: 0,
-        mujeres: 0,
-        ninos: 0,
-        redes_sociales: 0,
-        invitados_varones: 0,
-        invitados_mujeres: 0,
-        salvos: 0,
-        bautismos: 0,
-        notas: "",
-      });
+      };
+
+      if (editingCultoId) {
+        if (!puedeEditar) {
+          throw new Error("No tienes privilegios para editar registros.");
+        }
+        const { error: err } = await supabase
+          .from("cultos_asistencia")
+          .update(payload)
+          .eq("id", editingCultoId)
+          .eq("iglesia_id", iglesiaActivaId);
+        if (err) throw err;
+        flashMsg("Registro de culto actualizado.");
+      } else {
+        const { error: err } = await supabase
+          .from("cultos_asistencia")
+          .insert(payload);
+        if (err) throw err;
+        flashMsg("Asistencia de culto registrada.");
+      }
+
+      limpiarCultoForm();
       await cargarDatos(iglesiaActivaId);
-      flashMsg("Asistencia de culto registrada.");
     } catch (e) {
       setError("Error al guardar culto: " + e.message);
     } finally {
@@ -323,14 +407,7 @@ export default function Asistencia({ iglesiaId }) {
         if (errDet) throw errDet;
       }
 
-      setPresentes({});
-      setListaForm({
-        ...listaForm,
-        titulo: "",
-        invitados_varones: 0,
-        invitados_mujeres: 0,
-        notas: "",
-      });
+      limpiarListaForm();
       await cargarDatos(iglesiaActivaId);
       flashMsg("Lista de asistencia guardada.");
     } catch (e) {
@@ -368,19 +445,7 @@ export default function Asistencia({ iglesiaId }) {
           notas: anualForm.notas.trim() || null,
         });
       if (err) throw err;
-      setAnualForm({
-        ...anualForm,
-        cant_estudios_casas: 0,
-        asistencia_estudios_casas: 0,
-        iglesias_satelites: 0,
-        asistencia_iglesias_satelites: 0,
-        nuevas_iglesias: 0,
-        asistencia_misiones_locales: 0,
-        estudiantes_fuente_luz: 0,
-        estudiantes_seminario: 0,
-        estudiantes_instituto: 0,
-        notas: "",
-      });
+      limpiarAnualForm();
       await cargarDatos(iglesiaActivaId);
       flashMsg("Datos de informe anual guardados.");
     } catch (e) {
@@ -391,32 +456,26 @@ export default function Asistencia({ iglesiaId }) {
   };
 
   const eliminarRegistro = async (tabla, id) => {
+    if (!puedeEditar) return;
     if (!window.confirm("¿Eliminar este registro?")) return;
     const { error: err } = await supabase.from(tabla).delete().eq("id", id);
     if (err) {
       setError("No se pudo eliminar: " + err.message);
     } else {
+      if (tabla === "cultos_asistencia" && editingCultoId === id) {
+        limpiarCultoForm();
+      }
       cargarDatos(iglesiaActivaId);
     }
   };
 
-    const normalizar = (txt = "") =>
-    String(txt)
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase();
-
-    const miembrosFiltrados = useMemo(() => {
+  const miembrosFiltrados = useMemo(() => {
     const q = normalizar(busquedaMiembro.trim());
     if (!q) return miembros;
     return miembros.filter((m) =>
-      normalizar(
-        `${m.nombre || m.nombres || m.nombre_completo || ""} ${
-          m.apellido || m.apellidos || ""
-        }`
-      ).includes(q)
+      normalizar(obtenerNombreMiembro(m)).includes(q)
     );
-    }, [miembros, busquedaMiembro]);
+  }, [miembros, busquedaMiembro]);
 
   const totalPresentes = Object.values(presentes).filter(Boolean).length;
 
@@ -434,7 +493,6 @@ export default function Asistencia({ iglesiaId }) {
           </p>
         </div>
 
-        {/* Selector de iglesia (solo si hay varias y no vino fijada por prop) */}
         {!iglesiaId && iglesias.length > 1 && (
           <select
             value={iglesiaActivaId}
@@ -512,7 +570,9 @@ export default function Asistencia({ iglesiaId }) {
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-semibold text-slate-800">
-                Registrar Culto o Actividad Especial
+                {editingCultoId
+                  ? "Editando Registro de Culto"
+                  : "Registrar Culto o Actividad Especial"}
               </h2>
               <button
                 type="button"
@@ -523,6 +583,14 @@ export default function Asistencia({ iglesiaId }) {
                 Agregar culto a esta iglesia
               </button>
             </div>
+
+            {editingCultoId && (
+              <div className="bg-amber-50 border border-amber-200 text-amber-800 px-3 py-2 rounded-lg text-xs">
+                Estás editando un registro existente. Haz los cambios necesarios
+                y presiona <strong>Actualizar Culto</strong> o{" "}
+                <strong>Cancelar</strong>.
+              </div>
+            )}
 
             {showAddCulto && (
               <div className="flex gap-2 bg-indigo-50 p-3 rounded-lg">
@@ -602,7 +670,6 @@ export default function Asistencia({ iglesiaId }) {
               </div>
             )}
 
-            {/* Conteos */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {[
                 { key: "varones", label: "Varones" },
@@ -648,14 +715,28 @@ export default function Asistencia({ iglesiaId }) {
                     (Number(cultoForm.invitados_mujeres) || 0)}
                 </strong>
               </div>
-              <button
-                type="submit"
-                disabled={saving}
-                className="px-5 py-2.5 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 flex items-center justify-center gap-2 disabled:opacity-60"
-              >
-                <Save className="w-4 h-4" />
-                {saving ? "Guardando..." : "Guardar Culto"}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={limpiarCultoForm}
+                  className="px-4 py-2.5 border border-slate-300 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50 flex items-center gap-1.5"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  {editingCultoId ? "Cancelar" : "Limpiar"}
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-5 py-2.5 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 flex items-center justify-center gap-2 disabled:opacity-60"
+                >
+                  <Save className="w-4 h-4" />
+                  {saving
+                    ? "Guardando..."
+                    : editingCultoId
+                    ? "Actualizar Culto"
+                    : "Guardar Culto"}
+                </button>
+              </div>
             </div>
           </form>
 
@@ -674,14 +755,16 @@ export default function Asistencia({ iglesiaId }) {
                     <th className="px-4 py-2">Inv. (V/M)</th>
                     <th className="px-4 py-2">Redes</th>
                     <th className="px-4 py-2">Salvos / Baut.</th>
-                    <th className="px-4 py-2 text-right">Acción</th>
+                    {puedeEditar && (
+                      <th className="px-4 py-2 text-right">Acciones</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {historialCultos.length === 0 ? (
                     <tr>
                       <td
-                        colSpan="7"
+                        colSpan={puedeEditar ? 7 : 6}
                         className="px-4 py-6 text-center text-slate-400"
                       >
                         Aún no hay cultos registrados.
@@ -708,17 +791,26 @@ export default function Asistencia({ iglesiaId }) {
                         <td className="px-4 py-2.5">
                           {r.salvos} / {r.bautismos}
                         </td>
-                        <td className="px-4 py-2.5 text-right">
-                          <button
-                            onClick={() =>
-                              eliminarRegistro("cultos_asistencia", r.id)
-                            }
-                            className="text-red-500 hover:text-red-700"
-                            title="Eliminar"
-                          >
-                            <Trash2 className="w-4 h-4 inline" />
-                          </button>
-                        </td>
+                        {puedeEditar && (
+                          <td className="px-4 py-2.5 text-right whitespace-nowrap space-x-3">
+                            <button
+                              onClick={() => iniciarEdicionCulto(r)}
+                              className="text-indigo-600 hover:text-indigo-800"
+                              title="Editar registro"
+                            >
+                              <Pencil className="w-4 h-4 inline" />
+                            </button>
+                            <button
+                              onClick={() =>
+                                eliminarRegistro("cultos_asistencia", r.id)
+                              }
+                              className="text-red-500 hover:text-red-700"
+                              title="Eliminar registro"
+                            >
+                              <Trash2 className="w-4 h-4 inline" />
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     ))
                   )}
@@ -729,7 +821,7 @@ export default function Asistencia({ iglesiaId }) {
         </div>
       )}
 
-      {/* TAB 2: CLASES Y REUNIONES (LISTA NOMINAL) */}
+      {/* TAB 2: CLASES Y REUNIONES */}
       {tab === "lista" && (
         <div className="space-y-6">
           <form
@@ -901,7 +993,7 @@ export default function Asistencia({ iglesiaId }) {
                             className="w-4 h-4 text-indigo-600 rounded"
                           />
                           <span className="text-sm font-medium text-slate-800">
-                            {m.nombre} {m.apellido || ""}
+                            {obtenerNombreMiembro(m)}
                           </span>
                         </div>
                         {(m.genero || m.sexo) && (
@@ -916,7 +1008,15 @@ export default function Asistencia({ iglesiaId }) {
               </div>
             </div>
 
-            <div className="flex justify-end pt-2 border-t border-slate-100">
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={limpiarListaForm}
+                className="px-4 py-2.5 border border-slate-300 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50 flex items-center gap-1.5"
+              >
+                <RotateCcw className="w-4 h-4" />
+                Limpiar
+              </button>
               <button
                 type="submit"
                 disabled={saving}
@@ -942,14 +1042,16 @@ export default function Asistencia({ iglesiaId }) {
                     <th className="px-4 py-2">Clase / Reunión</th>
                     <th className="px-4 py-2">Miembros presentes</th>
                     <th className="px-4 py-2">Inv. (V/M)</th>
-                    <th className="px-4 py-2 text-right">Acción</th>
+                    {puedeEditar && (
+                      <th className="px-4 py-2 text-right">Acción</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {historialListas.length === 0 ? (
                     <tr>
                       <td
-                        colSpan="6"
+                        colSpan={puedeEditar ? 6 : 5}
                         className="px-4 py-6 text-center text-slate-400"
                       >
                         Aún no hay listas registradas.
@@ -969,16 +1071,19 @@ export default function Asistencia({ iglesiaId }) {
                         <td className="px-4 py-2.5">
                           {s.invitados_varones} / {s.invitados_mujeres}
                         </td>
-                        <td className="px-4 py-2.5 text-right">
-                          <button
-                            onClick={() =>
-                              eliminarRegistro("sesiones_lista", s.id)
-                            }
-                            className="text-red-500 hover:text-red-700"
-                          >
-                            <Trash2 className="w-4 h-4 inline" />
-                          </button>
-                        </td>
+                        {puedeEditar && (
+                          <td className="px-4 py-2.5 text-right">
+                            <button
+                              onClick={() =>
+                                eliminarRegistro("sesiones_lista", s.id)
+                              }
+                              className="text-red-500 hover:text-red-700"
+                              title="Eliminar lista"
+                            >
+                              <Trash2 className="w-4 h-4 inline" />
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     ))
                   )}
@@ -1062,7 +1167,15 @@ export default function Asistencia({ iglesiaId }) {
               ))}
             </div>
 
-            <div className="flex justify-end pt-2 border-t border-slate-100">
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={limpiarAnualForm}
+                className="px-4 py-2.5 border border-slate-300 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50 flex items-center gap-1.5"
+              >
+                <RotateCcw className="w-4 h-4" />
+                Limpiar
+              </button>
               <button
                 type="submit"
                 disabled={saving}
@@ -1089,14 +1202,16 @@ export default function Asistencia({ iglesiaId }) {
                     <th className="px-4 py-2">Satélites</th>
                     <th className="px-4 py-2">Nuevas Igl.</th>
                     <th className="px-4 py-2">F. Luz / Sem. / Inst.</th>
-                    <th className="px-4 py-2 text-right">Acción</th>
+                    {puedeEditar && (
+                      <th className="px-4 py-2 text-right">Acción</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {historialAnual.length === 0 ? (
                     <tr>
                       <td
-                        colSpan="7"
+                        colSpan={puedeEditar ? 7 : 6}
                         className="px-4 py-6 text-center text-slate-400"
                       >
                         Aún no hay registros de informe anual.
@@ -1120,16 +1235,19 @@ export default function Asistencia({ iglesiaId }) {
                           {a.estudiantes_fuente_luz} / {a.estudiantes_seminario} /{" "}
                           {a.estudiantes_instituto}
                         </td>
-                        <td className="px-4 py-2.5 text-right">
-                          <button
-                            onClick={() =>
-                              eliminarRegistro("informes_anuales_datos", a.id)
-                            }
-                            className="text-red-500 hover:text-red-700"
-                          >
-                            <Trash2 className="w-4 h-4 inline" />
-                          </button>
-                        </td>
+                        {puedeEditar && (
+                          <td className="px-4 py-2.5 text-right">
+                            <button
+                              onClick={() =>
+                                eliminarRegistro("informes_anuales_datos", a.id)
+                              }
+                              className="text-red-500 hover:text-red-700"
+                              title="Eliminar registro"
+                            >
+                              <Trash2 className="w-4 h-4 inline" />
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     ))
                   )}
