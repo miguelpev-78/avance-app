@@ -55,7 +55,8 @@ export default function App() {
     return <Login />
   }
 
-  const rol = user?.app_metadata?.rol || 'maestro' // evita dar admin por defecto si falta el dato
+  const user = session.user
+  const rol = user?.app_metadata?.rol || 'maestro'
   const esSuperAdmin = rol === 'super_admin'
   const esAdminIglesia = rol === 'admin' || rol === 'admin_iglesia'
   const etiquetaRol = esSuperAdmin
@@ -63,6 +64,7 @@ export default function App() {
     : esAdminIglesia
     ? 'Admin Iglesia'
     : 'Maestro'
+  const iglesiaId = user?.app_metadata?.iglesia_id || null
 
   const irA = (tab) => {
     setActiveTab(tab)
@@ -195,7 +197,13 @@ export default function App() {
         {activeTab === 'miembros' && <Miembros user={user} />}
         {activeTab === 'clases' && <Clases user={user} />}
         {activeTab === 'ministerios' && <Ministerios user={user} />}
-        {activeTab === 'asistencia' && (<Asistencia iglesiaId={iglesiaId} userRol={rol} userId={user.id} />)}
+        {activeTab === 'asistencia' && (
+          <Asistencia
+            iglesiaId={iglesiaId}
+            userRol={rol}
+            userId={user.id}
+          />
+        )}
       </main>
     </div>
   )
