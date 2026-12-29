@@ -92,13 +92,24 @@ export default function Asistencia({ iglesiaId }) {
     setTimeout(() => setOkMsg(""), 3500);
   };
 
-  // Cargar iglesia activa si no viene por prop
-  useEffect(() => {
-    if (iglesiaId) {
-      setIglesiaActivaId(iglesiaId);
-      return;
-    }
-    const loadIglesias = async () => {
+    // Cargar iglesia activa automáticamente desde la sesión del usuario
+    useEffect(() => {
+    const inicializarIglesia = async () => {
+      if (iglesiaId) {
+        setIglesiaActivaId(iglesiaId);
+        return;
+      }
+
+      // 1. Intentar obtener el iglesia_id desde el usuario autenticado en Supabase
+      const { data: { user } } = await supabase.auth.getUser();
+      const userIglesiaId = user?.app_metadata?.iglesia_id || user?.user_metadata?.iglesia_id;
+
+      if (userIglesiaId) {
+        setIglesiaActivaId(userIglesiaId);
+        return;
+      }
+
+      // 2. Solo si el usuario NO tiene iglesia asignada (ej. superadmin), cargar la lista
       const { data } = await supabase
         .from("iglesias")
         .select("id, nombre")
@@ -108,8 +119,9 @@ export default function Asistencia({ iglesiaId }) {
         setIglesiaActivaId(data[0].id);
       }
     };
-    loadIglesias();
-  }, [iglesiaId]);
+
+    inicializarIglesia();
+    }, [iglesiaId]);
 
   // Cargar datos dependientes de la iglesia
   const cargarDatos = async (idIglesia) => {
@@ -140,7 +152,7 @@ export default function Asistencia({ iglesiaId }) {
           .from("miembros")
           .select("*")
           .eq("iglesia_id", idIglesia)
-          .order("nombre"),
+          .order("nombre_completo"),
         supabase
           .from("cultos_asistencia")
           .select("*")
@@ -388,13 +400,23 @@ export default function Asistencia({ iglesiaId }) {
     }
   };
 
-  const miembrosFiltrados = useMemo(() => {
-    const q = busquedaMiembro.trim().toLowerCase();
+    const normalizar = (txt = "") =>
+    String(txt)
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+
+    const miembrosFiltrados = useMemo(() => {
+    const q = normalizar(busquedaMiembro.trim());
     if (!q) return miembros;
     return miembros.filter((m) =>
-      `${m.nombre || ""} ${m.apellido || ""}`.toLowerCase().includes(q)
+      normalizar(
+        `${m.nombre || m.nombres || m.nombre_completo || ""} ${
+          m.apellido || m.apellidos || ""
+        }`
+      ).includes(q)
     );
-  }, [miembros, busquedaMiembro]);
+    }, [miembros, busquedaMiembro]);
 
   const totalPresentes = Object.values(presentes).filter(Boolean).length;
 

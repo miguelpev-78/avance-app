@@ -195,7 +195,7 @@ export default function App() {
         {activeTab === 'miembros' && <Miembros user={user} />}
         {activeTab === 'clases' && <Clases user={user} />}
         {activeTab === 'ministerios' && <Ministerios user={user} />}
-        {activeTab === 'asistencia' && <Asistencia user={user} />}
+        {activeTab === 'asistencia' && <Asistencia iglesiaId={iglesiaId} />}
       </main>
     </div>
   )
