@@ -81,7 +81,11 @@ const ANUAL_INICIAL = () => ({
   notas: "",
 });
 
-export default function Asistencia({ iglesiaId, userRol = "admin" }) {
+export default function Asistencia({
+  iglesiaId,
+  userRol = "admin",
+  userId = null,
+}) {
   const [tab, setTab] = useState("cultos"); // 'cultos' | 'lista' | 'anual'
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -226,47 +230,42 @@ export default function Asistencia({ iglesiaId, userRol = "admin" }) {
     if (iglesiaActivaId) cargarDatos(iglesiaActivaId);
   }, [iglesiaActivaId]);
 
-  // Filtrar miembros automáticamente al seleccionar una clase
-  useEffect(() => {
-    const cargarAlumnosClase = async () => {
-      if (listaForm.tipo !== "clase" || !listaForm.clase_id) {
-        setMiembrosDeClaseIds(null);
-        return;
-      }
-
-      // 1. Intenta leer desde la tabla intermedia 'clase_miembros'
-      // (Si en tu BD se llama distinto, cámbialo aquí)
-      const { data, error: err } = await supabase
-        .from("clase_miembros")
-        .select("miembro_id")
-        .eq("clase_id", listaForm.clase_id);
-
-      if (!err && data) {
-        setMiembrosDeClaseIds(data.map((r) => r.miembro_id));
-        return;
-      }
-
-      // 2. Respaldo: si no existe tabla intermedia, filtra si 'miembros' tiene 'clase_id'
-      const filtradosDirectos = miembros
-        .filter((m) => m.clase_id === listaForm.clase_id)
-        .map((m) => m.id);
-
-      if (filtradosDirectos.length > 0) {
-        setMiembrosDeClaseIds(filtradosDirectos);
-      } else {
-        setMiembrosDeClaseIds(null);
-      }
-    };
-
-    cargarAlumnosClase();
-  }, [listaForm.tipo, listaForm.clase_id, miembros]);
-
   const opcionesServicios = useMemo(() => {
     if (catalogoCultos.length > 0) {
       return catalogoCultos.map((c) => c.nombre);
     }
     return SERVICIOS_BASE;
   }, [catalogoCultos]);
+
+  // Los admins ven todas las clases; un maestro solo ve las suyas
+  const clasesVisibles = useMemo(() => {
+    if (puedeEditar || !userId) return clases;
+    return clases.filter((c) => c.maestro_id === userId);
+  }, [clases, puedeEditar, userId]);
+
+  // Si solo tiene 1 clase asignada, se selecciona automáticamente
+  useEffect(() => {
+    if (
+      listaForm.tipo === "clase" &&
+      !listaForm.clase_id &&
+      !editingListaId &&
+      clasesVisibles.length === 1
+    ) {
+      setListaForm((prev) => ({ ...prev, clase_id: clasesVisibles[0].id }));
+    }
+  }, [listaForm.tipo, listaForm.clase_id, editingListaId, clasesVisibles]);
+
+  // Filtrar miembros directamente usando miembros.clase_id
+  useEffect(() => {
+    if (listaForm.tipo !== "clase" || !listaForm.clase_id) {
+      setMiembrosDeClaseIds(null);
+      return;
+    }
+    const ids = miembros
+      .filter((m) => m.clase_id === listaForm.clase_id)
+      .map((m) => m.id);
+    setMiembrosDeClaseIds(ids);
+  }, [listaForm.tipo, listaForm.clase_id, miembros]);
 
   // Limpiar / cancelar formularios
   const limpiarCultoForm = () => {
@@ -987,7 +986,7 @@ export default function Asistencia({ iglesiaId, userRol = "admin" }) {
                     required
                   >
                     <option value="">Selecciona una clase...</option>
-                    {clases.map((c) => (
+                    {clasesVisibles.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.nombre}
                       </option>
@@ -1072,7 +1071,7 @@ export default function Asistencia({ iglesiaId, userRol = "admin" }) {
               <div className="max-h-72 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100">
                 {miembrosFiltrados.length === 0 ? (
                   <div className="p-4 text-center text-sm text-slate-400">
-                    No hay miembros para mostrar.
+                    No hay miembros para mostrar en esta clase.
                   </div>
                 ) : (
                   miembrosFiltrados.map((m) => {
