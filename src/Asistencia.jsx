@@ -1,0 +1,1122 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { supabase } from "./supabaseClient";
+import {
+  ClipboardCheck,
+  Users,
+  FileBarChart2,
+  Plus,
+  Check,
+  X,
+  Calendar,
+  Save,
+  Trash2,
+  Search,
+} from "lucide-react";
+
+const SERVICIOS_BASE = [
+  "Culto Domingo AM",
+  "Culto Domingo PM",
+  "Culto Miércoles",
+  "Sociedad de Jóvenes",
+];
+
+export default function Asistencia({ iglesiaId }) {
+  const [tab, setTab] = useState("cultos"); // 'cultos' | 'lista' | 'anual'
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [okMsg, setOkMsg] = useState("");
+
+  // Datos generales por iglesia
+  const [iglesiaActivaId, setIglesiaActivaId] = useState(iglesiaId || "");
+  const [iglesias, setIglesias] = useState([]);
+  const [catalogoCultos, setCatalogoCultos] = useState([]);
+  const [clases, setClases] = useState([]);
+  const [miembros, setMiembros] = useState([]);
+
+  // Historiales
+  const [historialCultos, setHistorialCultos] = useState([]);
+  const [historialListas, setHistorialListas] = useState([]);
+  const [historialAnual, setHistorialAnual] = useState([]);
+
+  // Form Cultos / Especiales
+  const [nuevoCultoNombre, setNuevoCultoNombre] = useState("");
+  const [showAddCulto, setShowAddCulto] = useState(false);
+  const [cultoForm, setCultoForm] = useState({
+    fecha: new Date().toISOString().split("T")[0],
+    servicio: "Culto Domingo AM",
+    servicio_otro: "",
+    varones: 0,
+    mujeres: 0,
+    ninos: 0,
+    redes_sociales: 0,
+    invitados_varones: 0,
+    invitados_mujeres: 0,
+    salvos: 0,
+    bautismos: 0,
+    notas: "",
+  });
+
+  // Form Lista nominal (Clases y Reuniones)
+  const [listaForm, setListaForm] = useState({
+    fecha: new Date().toISOString().split("T")[0],
+    tipo: "clase", // 'clase' | 'reunion'
+    clase_id: "",
+    titulo: "",
+    invitados_varones: 0,
+    invitados_mujeres: 0,
+    notas: "",
+  });
+  const [presentes, setPresentes] = useState({}); // { miembro_id: true/false }
+  const [busquedaMiembro, setBusquedaMiembro] = useState("");
+
+  // Form Informe Anual
+  const [anualForm, setAnualForm] = useState({
+    fecha_corte: new Date().toISOString().split("T")[0],
+    periodo: `${new Date().getFullYear()}`,
+    cant_estudios_casas: 0,
+    asistencia_estudios_casas: 0,
+    iglesias_satelites: 0,
+    asistencia_iglesias_satelites: 0,
+    nuevas_iglesias: 0,
+    asistencia_misiones_locales: 0,
+    estudiantes_fuente_luz: 0,
+    estudiantes_seminario: 0,
+    estudiantes_instituto: 0,
+    notas: "",
+  });
+
+  const flashMsg = (msg) => {
+    setOkMsg(msg);
+    setError("");
+    setTimeout(() => setOkMsg(""), 3500);
+  };
+
+  // Cargar iglesia activa si no viene por prop
+  useEffect(() => {
+    if (iglesiaId) {
+      setIglesiaActivaId(iglesiaId);
+      return;
+    }
+    const loadIglesias = async () => {
+      const { data } = await supabase
+        .from("iglesias")
+        .select("id, nombre")
+        .order("nombre");
+      if (data && data.length > 0) {
+        setIglesias(data);
+        setIglesiaActivaId(data[0].id);
+      }
+    };
+    loadIglesias();
+  }, [iglesiaId]);
+
+  // Cargar datos dependientes de la iglesia
+  const cargarDatos = async (idIglesia) => {
+    if (!idIglesia) return;
+    setLoading(true);
+    setError("");
+    try {
+      const [
+        resCatalogo,
+        resClases,
+        resMiembros,
+        resCultos,
+        resListas,
+        resAnual,
+      ] = await Promise.all([
+        supabase
+          .from("cultos_catalogo")
+          .select("*")
+          .eq("iglesia_id", idIglesia)
+          .eq("activo", true)
+          .order("created_at"),
+        supabase
+          .from("clases")
+          .select("*")
+          .eq("iglesia_id", idIglesia)
+          .order("nombre"),
+        supabase
+          .from("miembros")
+          .select("*")
+          .eq("iglesia_id", idIglesia)
+          .order("nombre"),
+        supabase
+          .from("cultos_asistencia")
+          .select("*")
+          .eq("iglesia_id", idIglesia)
+          .order("fecha", { ascending: false })
+          .limit(30),
+        supabase
+          .from("sesiones_lista")
+          .select("*, sesiones_lista_detalle(miembro_id, presente)")
+          .eq("iglesia_id", idIglesia)
+          .order("fecha", { ascending: false })
+          .limit(30),
+        supabase
+          .from("informes_anuales_datos")
+          .select("*")
+          .eq("iglesia_id", idIglesia)
+          .order("fecha_corte", { ascending: false })
+          .limit(20),
+      ]);
+
+      if (resCatalogo.data) setCatalogoCultos(resCatalogo.data);
+      if (resClases.data) setClases(resClases.data);
+      if (resMiembros.data) setMiembros(resMiembros.data);
+      if (resCultos.data) setHistorialCultos(resCultos.data);
+      if (resListas.data) setHistorialListas(resListas.data);
+      if (resAnual.data) setHistorialAnual(resAnual.data);
+    } catch (e) {
+      setError("Error cargando datos: " + e.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (iglesiaActivaId) cargarDatos(iglesiaActivaId);
+  }, [iglesiaActivaId]);
+
+  const opcionesServicios = useMemo(() => {
+    if (catalogoCultos.length > 0) {
+      return catalogoCultos.map((c) => c.nombre);
+    }
+    return SERVICIOS_BASE;
+  }, [catalogoCultos]);
+
+  // Agregar nuevo culto al catálogo de ESTA iglesia
+  const agregarCultoCatalogo = async () => {
+    const nombre = nuevoCultoNombre.trim();
+    if (!nombre || !iglesiaActivaId) return;
+    setSaving(true);
+    try {
+      const { error: err } = await supabase.from("cultos_catalogo").insert({
+        iglesia_id: iglesiaActivaId,
+        nombre,
+        activo: true,
+      });
+      if (err) throw err;
+      setNuevoCultoNombre("");
+      setShowAddCulto(false);
+      await cargarDatos(iglesiaActivaId);
+      setCultoForm((prev) => ({ ...prev, servicio: nombre }));
+      flashMsg("Culto/evento agregado para esta iglesia.");
+    } catch (e) {
+      setError("Error agregando culto: " + e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Guardar asistencia de Culto / Especial
+  const guardarCulto = async (e) => {
+    e.preventDefault();
+    if (!iglesiaActivaId) return;
+    if (cultoForm.servicio === "Otros" && !cultoForm.servicio_otro.trim()) {
+      setError("Especifica el nombre de la actividad en 'Otros'.");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    try {
+      const matched = catalogoCultos.find((c) => c.nombre === cultoForm.servicio);
+      const { error: err } = await supabase.from("cultos_asistencia").insert({
+        iglesia_id: iglesiaActivaId,
+        culto_id: matched ? matched.id : null,
+        fecha: cultoForm.fecha,
+        servicio: cultoForm.servicio,
+        servicio_otro:
+          cultoForm.servicio === "Otros" ? cultoForm.servicio_otro.trim() : null,
+        varones: Number(cultoForm.varones) || 0,
+        mujeres: Number(cultoForm.mujeres) || 0,
+        ninos: Number(cultoForm.ninos) || 0,
+        redes_sociales: Number(cultoForm.redes_sociales) || 0,
+        invitados_varones: Number(cultoForm.invitados_varones) || 0,
+        invitados_mujeres: Number(cultoForm.invitados_mujeres) || 0,
+        salvos: Number(cultoForm.salvos) || 0,
+        bautismos: Number(cultoForm.bautismos) || 0,
+        notas: cultoForm.notas.trim() || null,
+      });
+      if (err) throw err;
+      setCultoForm({
+        ...cultoForm,
+        servicio_otro: "",
+        varones: 0,
+        mujeres: 0,
+        ninos: 0,
+        redes_sociales: 0,
+        invitados_varones: 0,
+        invitados_mujeres: 0,
+        salvos: 0,
+        bautismos: 0,
+        notas: "",
+      });
+      await cargarDatos(iglesiaActivaId);
+      flashMsg("Asistencia de culto registrada.");
+    } catch (e) {
+      setError("Error al guardar culto: " + e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Guardar lista nominal (Clases / Reuniones)
+  const guardarLista = async (e) => {
+    e.preventDefault();
+    if (!iglesiaActivaId) return;
+
+    let tituloFinal = listaForm.titulo.trim();
+    if (listaForm.tipo === "clase") {
+      if (!listaForm.clase_id) {
+        setError("Selecciona una clase existente.");
+        return;
+      }
+      const claseObj = clases.find((c) => c.id === listaForm.clase_id);
+      tituloFinal = claseObj?.nombre || "Clase";
+    } else if (!tituloFinal) {
+      setError("Escribe el nombre de la reunión.");
+      return;
+    }
+
+    const idsPresentes = Object.keys(presentes).filter((id) => presentes[id]);
+    setSaving(true);
+    setError("");
+    try {
+      const { data: sesion, error: errSesion } = await supabase
+        .from("sesiones_lista")
+        .insert({
+          iglesia_id: iglesiaActivaId,
+          fecha: listaForm.fecha,
+          tipo: listaForm.tipo,
+          clase_id: listaForm.tipo === "clase" ? listaForm.clase_id : null,
+          titulo: tituloFinal,
+          invitados_varones: Number(listaForm.invitados_varones) || 0,
+          invitados_mujeres: Number(listaForm.invitados_mujeres) || 0,
+          notas: listaForm.notas.trim() || null,
+        })
+        .select()
+        .single();
+      if (errSesion) throw errSesion;
+
+      if (idsPresentes.length > 0) {
+        const rows = idsPresentes.map((miembro_id) => ({
+          sesion_id: sesion.id,
+          miembro_id,
+          presente: true,
+        }));
+        const { error: errDet } = await supabase
+          .from("sesiones_lista_detalle")
+          .insert(rows);
+        if (errDet) throw errDet;
+      }
+
+      setPresentes({});
+      setListaForm({
+        ...listaForm,
+        titulo: "",
+        invitados_varones: 0,
+        invitados_mujeres: 0,
+        notas: "",
+      });
+      await cargarDatos(iglesiaActivaId);
+      flashMsg("Lista de asistencia guardada.");
+    } catch (e) {
+      setError("Error al guardar lista: " + e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Guardar datos Informe Anual
+  const guardarAnual = async (e) => {
+    e.preventDefault();
+    if (!iglesiaActivaId) return;
+    setSaving(true);
+    setError("");
+    try {
+      const { error: err } = await supabase
+        .from("informes_anuales_datos")
+        .insert({
+          iglesia_id: iglesiaActivaId,
+          fecha_corte: anualForm.fecha_corte,
+          periodo: anualForm.periodo.trim() || null,
+          cant_estudios_casas: Number(anualForm.cant_estudios_casas) || 0,
+          asistencia_estudios_casas:
+            Number(anualForm.asistencia_estudios_casas) || 0,
+          iglesias_satelites: Number(anualForm.iglesias_satelites) || 0,
+          asistencia_iglesias_satelites:
+            Number(anualForm.asistencia_iglesias_satelites) || 0,
+          nuevas_iglesias: Number(anualForm.nuevas_iglesias) || 0,
+          asistencia_misiones_locales:
+            Number(anualForm.asistencia_misiones_locales) || 0,
+          estudiantes_fuente_luz: Number(anualForm.estudiantes_fuente_luz) || 0,
+          estudiantes_seminario: Number(anualForm.estudiantes_seminario) || 0,
+          estudiantes_instituto: Number(anualForm.estudiantes_instituto) || 0,
+          notas: anualForm.notas.trim() || null,
+        });
+      if (err) throw err;
+      setAnualForm({
+        ...anualForm,
+        cant_estudios_casas: 0,
+        asistencia_estudios_casas: 0,
+        iglesias_satelites: 0,
+        asistencia_iglesias_satelites: 0,
+        nuevas_iglesias: 0,
+        asistencia_misiones_locales: 0,
+        estudiantes_fuente_luz: 0,
+        estudiantes_seminario: 0,
+        estudiantes_instituto: 0,
+        notas: "",
+      });
+      await cargarDatos(iglesiaActivaId);
+      flashMsg("Datos de informe anual guardados.");
+    } catch (e) {
+      setError("Error al guardar datos anuales: " + e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const eliminarRegistro = async (tabla, id) => {
+    if (!window.confirm("¿Eliminar este registro?")) return;
+    const { error: err } = await supabase.from(tabla).delete().eq("id", id);
+    if (err) {
+      setError("No se pudo eliminar: " + err.message);
+    } else {
+      cargarDatos(iglesiaActivaId);
+    }
+  };
+
+  const miembrosFiltrados = useMemo(() => {
+    const q = busquedaMiembro.trim().toLowerCase();
+    if (!q) return miembros;
+    return miembros.filter((m) =>
+      `${m.nombre || ""} ${m.apellido || ""}`.toLowerCase().includes(q)
+    );
+  }, [miembros, busquedaMiembro]);
+
+  const totalPresentes = Object.values(presentes).filter(Boolean).length;
+
+  return (
+    <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-5">
+      {/* Encabezado */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
+            <ClipboardCheck className="w-7 h-7 text-indigo-600" />
+            Asistencia
+          </h1>
+          <p className="text-sm text-slate-500">
+            Cultos, clases, reuniones y datos para informe anual.
+          </p>
+        </div>
+
+        {/* Selector de iglesia (solo si hay varias y no vino fijada por prop) */}
+        {!iglesiaId && iglesias.length > 1 && (
+          <select
+            value={iglesiaActivaId}
+            onChange={(e) => setIglesiaActivaId(e.target.value)}
+            className="border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"
+          >
+            {iglesias.map((ig) => (
+              <option key={ig.id} value={ig.id}>
+                {ig.nombre}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+
+      {/* Mensajes */}
+      {error && (
+        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-2.5 rounded-lg text-sm flex items-center justify-between">
+          <span>{error}</span>
+          <button onClick={() => setError("")}>
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+      {okMsg && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 px-4 py-2.5 rounded-lg text-sm flex items-center gap-2">
+          <Check className="w-4 h-4" />
+          <span>{okMsg}</span>
+        </div>
+      )}
+
+      {/* Pestañas */}
+      <div className="flex gap-2 border-b border-slate-200 overflow-x-auto">
+        <button
+          onClick={() => setTab("cultos")}
+          className={`px-4 py-2.5 text-sm font-medium border-b-2 whitespace-nowrap flex items-center gap-2 transition ${
+            tab === "cultos"
+              ? "border-indigo-600 text-indigo-600"
+              : "border-transparent text-slate-500 hover:text-slate-700"
+          }`}
+        >
+          <Calendar className="w-4 h-4" />
+          Cultos / Especiales
+        </button>
+        <button
+          onClick={() => setTab("lista")}
+          className={`px-4 py-2.5 text-sm font-medium border-b-2 whitespace-nowrap flex items-center gap-2 transition ${
+            tab === "lista"
+              ? "border-indigo-600 text-indigo-600"
+              : "border-transparent text-slate-500 hover:text-slate-700"
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          Clases y Reuniones
+        </button>
+        <button
+          onClick={() => setTab("anual")}
+          className={`px-4 py-2.5 text-sm font-medium border-b-2 whitespace-nowrap flex items-center gap-2 transition ${
+            tab === "anual"
+              ? "border-indigo-600 text-indigo-600"
+              : "border-transparent text-slate-500 hover:text-slate-700"
+          }`}
+        >
+          <FileBarChart2 className="w-4 h-4" />
+          Informe Anual
+        </button>
+      </div>
+
+      {/* TAB 1: CULTOS / ESPECIALES */}
+      {tab === "cultos" && (
+        <div className="space-y-6">
+          <form
+            onSubmit={guardarCulto}
+            className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 shadow-sm space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-semibold text-slate-800">
+                Registrar Culto o Actividad Especial
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowAddCulto((v) => !v)}
+                className="text-xs font-medium text-indigo-600 hover:text-indigo-700 flex items-center gap-1"
+              >
+                <Plus className="w-4 h-4" />
+                Agregar culto a esta iglesia
+              </button>
+            </div>
+
+            {showAddCulto && (
+              <div className="flex gap-2 bg-indigo-50 p-3 rounded-lg">
+                <input
+                  type="text"
+                  placeholder="Ej. Culto Jueves, Sociedad de Damas..."
+                  value={nuevoCultoNombre}
+                  onChange={(e) => setNuevoCultoNombre(e.target.value)}
+                  className="flex-1 border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white"
+                />
+                <button
+                  type="button"
+                  onClick={agregarCultoCatalogo}
+                  disabled={saving}
+                  className="px-3 py-1.5 bg-indigo-600 text-white text-sm rounded-lg hover:bg-indigo-700"
+                >
+                  Guardar
+                </button>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Fecha
+                </label>
+                <input
+                  type="date"
+                  value={cultoForm.fecha}
+                  onChange={(e) =>
+                    setCultoForm({ ...cultoForm, fecha: e.target.value })
+                  }
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Servicio o Actividad *
+                </label>
+                <select
+                  value={cultoForm.servicio}
+                  onChange={(e) =>
+                    setCultoForm({ ...cultoForm, servicio: e.target.value })
+                  }
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"
+                >
+                  {opcionesServicios.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                  <option value="Otros">Otros</option>
+                </select>
+              </div>
+            </div>
+
+            {cultoForm.servicio === "Otros" && (
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Especificar actividad *
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ej. Campaña evangelística, Vigilia..."
+                  value={cultoForm.servicio_otro}
+                  onChange={(e) =>
+                    setCultoForm({
+                      ...cultoForm,
+                      servicio_otro: e.target.value,
+                    })
+                  }
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                  required
+                />
+              </div>
+            )}
+
+            {/* Conteos */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {[
+                { key: "varones", label: "Varones" },
+                { key: "mujeres", label: "Mujeres" },
+                { key: "ninos", label: "Niños" },
+                { key: "redes_sociales", label: "Redes Sociales" },
+                { key: "invitados_varones", label: "Invitados (Varones)" },
+                { key: "invitados_mujeres", label: "Invitadas (Mujeres)" },
+                { key: "salvos", label: "Salvos" },
+                { key: "bautismos", label: "Bautismos" },
+              ].map((field) => (
+                <div key={field.key}>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    {field.label}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={cultoForm[field.key]}
+                    onChange={(e) =>
+                      setCultoForm({
+                        ...cultoForm,
+                        [field.key]: e.target.value,
+                      })
+                    }
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-2 border-t border-slate-100">
+              <div className="text-sm text-slate-600">
+                Total en Capilla:{" "}
+                <strong className="text-slate-900">
+                  {(Number(cultoForm.varones) || 0) +
+                    (Number(cultoForm.mujeres) || 0) +
+                    (Number(cultoForm.ninos) || 0)}
+                </strong>
+                {" · "}Invitados:{" "}
+                <strong className="text-slate-900">
+                  {(Number(cultoForm.invitados_varones) || 0) +
+                    (Number(cultoForm.invitados_mujeres) || 0)}
+                </strong>
+              </div>
+              <button
+                type="submit"
+                disabled={saving}
+                className="px-5 py-2.5 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 flex items-center justify-center gap-2 disabled:opacity-60"
+              >
+                <Save className="w-4 h-4" />
+                {saving ? "Guardando..." : "Guardar Culto"}
+              </button>
+            </div>
+          </form>
+
+          {/* Historial Cultos */}
+          <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-200 font-semibold text-slate-700 text-sm">
+              Últimos cultos registrados
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="bg-slate-50 text-slate-600 text-xs uppercase">
+                  <tr>
+                    <th className="px-4 py-2">Fecha</th>
+                    <th className="px-4 py-2">Servicio</th>
+                    <th className="px-4 py-2">V / M / N</th>
+                    <th className="px-4 py-2">Inv. (V/M)</th>
+                    <th className="px-4 py-2">Redes</th>
+                    <th className="px-4 py-2">Salvos / Baut.</th>
+                    <th className="px-4 py-2 text-right">Acción</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {historialCultos.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan="7"
+                        className="px-4 py-6 text-center text-slate-400"
+                      >
+                        Aún no hay cultos registrados.
+                      </td>
+                    </tr>
+                  ) : (
+                    historialCultos.map((r) => (
+                      <tr key={r.id} className="hover:bg-slate-50">
+                        <td className="px-4 py-2.5 whitespace-nowrap">
+                          {r.fecha}
+                        </td>
+                        <td className="px-4 py-2.5 font-medium text-slate-800">
+                          {r.servicio === "Otros"
+                            ? `Otros: ${r.servicio_otro || ""}`
+                            : r.servicio}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          {r.varones} / {r.mujeres} / {r.ninos}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          {r.invitados_varones} / {r.invitados_mujeres}
+                        </td>
+                        <td className="px-4 py-2.5">{r.redes_sociales}</td>
+                        <td className="px-4 py-2.5">
+                          {r.salvos} / {r.bautismos}
+                        </td>
+                        <td className="px-4 py-2.5 text-right">
+                          <button
+                            onClick={() =>
+                              eliminarRegistro("cultos_asistencia", r.id)
+                            }
+                            className="text-red-500 hover:text-red-700"
+                            title="Eliminar"
+                          >
+                            <Trash2 className="w-4 h-4 inline" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: CLASES Y REUNIONES (LISTA NOMINAL) */}
+      {tab === "lista" && (
+        <div className="space-y-6">
+          <form
+            onSubmit={guardarLista}
+            className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 shadow-sm space-y-4"
+          >
+            <h2 className="text-lg font-semibold text-slate-800">
+              Pasar Lista — Clases y Reuniones
+            </h2>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Fecha
+                </label>
+                <input
+                  type="date"
+                  value={listaForm.fecha}
+                  onChange={(e) =>
+                    setListaForm({ ...listaForm, fecha: e.target.value })
+                  }
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Tipo
+                </label>
+                <select
+                  value={listaForm.tipo}
+                  onChange={(e) =>
+                    setListaForm({
+                      ...listaForm,
+                      tipo: e.target.value,
+                      clase_id: "",
+                      titulo: "",
+                    })
+                  }
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"
+                >
+                  <option value="clase">Clase (del módulo Clases)</option>
+                  <option value="reunion">Reunión de equipo / ministerio</option>
+                </select>
+              </div>
+
+              {listaForm.tipo === "clase" ? (
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Clase existente *
+                  </label>
+                  <select
+                    value={listaForm.clase_id}
+                    onChange={(e) =>
+                      setListaForm({ ...listaForm, clase_id: e.target.value })
+                    }
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"
+                    required
+                  >
+                    <option value="">Selecciona una clase...</option>
+                    {clases.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.nombre}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Nombre de la reunión *
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ej. Reunión de líderes, Ensayo alabanza..."
+                    value={listaForm.titulo}
+                    onChange={(e) =>
+                      setListaForm({ ...listaForm, titulo: e.target.value })
+                    }
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                    required
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Invitados (Varones)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={listaForm.invitados_varones}
+                  onChange={(e) =>
+                    setListaForm({
+                      ...listaForm,
+                      invitados_varones: e.target.value,
+                    })
+                  }
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Invitadas (Mujeres)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={listaForm.invitados_mujeres}
+                  onChange={(e) =>
+                    setListaForm({
+                      ...listaForm,
+                      invitados_mujeres: e.target.value,
+                    })
+                  }
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            {/* Buscador y lista nominal */}
+            <div className="space-y-2 pt-2">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div className="relative flex-1 max-w-sm">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    placeholder="Buscar miembro..."
+                    value={busquedaMiembro}
+                    onChange={(e) => setBusquedaMiembro(e.target.value)}
+                    className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-sm"
+                  />
+                </div>
+                <div className="text-sm text-slate-600">
+                  Presentes marcados:{" "}
+                  <strong className="text-indigo-600">{totalPresentes}</strong>
+                </div>
+              </div>
+
+              <div className="max-h-72 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100">
+                {miembrosFiltrados.length === 0 ? (
+                  <div className="p-4 text-center text-sm text-slate-400">
+                    No hay miembros para mostrar.
+                  </div>
+                ) : (
+                  miembrosFiltrados.map((m) => {
+                    const activo = !!presentes[m.id];
+                    return (
+                      <label
+                        key={m.id}
+                        className={`flex items-center justify-between px-4 py-2.5 cursor-pointer hover:bg-slate-50 ${
+                          activo ? "bg-indigo-50/60" : ""
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <input
+                            type="checkbox"
+                            checked={activo}
+                            onChange={() =>
+                              setPresentes((prev) => ({
+                                ...prev,
+                                [m.id]: !prev[m.id],
+                              }))
+                            }
+                            className="w-4 h-4 text-indigo-600 rounded"
+                          />
+                          <span className="text-sm font-medium text-slate-800">
+                            {m.nombre} {m.apellido || ""}
+                          </span>
+                        </div>
+                        {(m.genero || m.sexo) && (
+                          <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                            {m.genero || m.sexo}
+                          </span>
+                        )}
+                      </label>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-2 border-t border-slate-100">
+              <button
+                type="submit"
+                disabled={saving}
+                className="px-5 py-2.5 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 flex items-center gap-2 disabled:opacity-60"
+              >
+                <Save className="w-4 h-4" />
+                {saving ? "Guardando..." : "Guardar Lista"}
+              </button>
+            </div>
+          </form>
+
+          {/* Historial Listas */}
+          <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-200 font-semibold text-slate-700 text-sm">
+              Últimas listas registradas
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="bg-slate-50 text-slate-600 text-xs uppercase">
+                  <tr>
+                    <th className="px-4 py-2">Fecha</th>
+                    <th className="px-4 py-2">Tipo</th>
+                    <th className="px-4 py-2">Clase / Reunión</th>
+                    <th className="px-4 py-2">Miembros presentes</th>
+                    <th className="px-4 py-2">Inv. (V/M)</th>
+                    <th className="px-4 py-2 text-right">Acción</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {historialListas.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan="6"
+                        className="px-4 py-6 text-center text-slate-400"
+                      >
+                        Aún no hay listas registradas.
+                      </td>
+                    </tr>
+                  ) : (
+                    historialListas.map((s) => (
+                      <tr key={s.id} className="hover:bg-slate-50">
+                        <td className="px-4 py-2.5">{s.fecha}</td>
+                        <td className="px-4 py-2.5 capitalize">{s.tipo}</td>
+                        <td className="px-4 py-2.5 font-medium text-slate-800">
+                          {s.titulo}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          {s.sesiones_lista_detalle?.length || 0}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          {s.invitados_varones} / {s.invitados_mujeres}
+                        </td>
+                        <td className="px-4 py-2.5 text-right">
+                          <button
+                            onClick={() =>
+                              eliminarRegistro("sesiones_lista", s.id)
+                            }
+                            className="text-red-500 hover:text-red-700"
+                          >
+                            <Trash2 className="w-4 h-4 inline" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: INFORME ANUAL */}
+      {tab === "anual" && (
+        <div className="space-y-6">
+          <form
+            onSubmit={guardarAnual}
+            className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 shadow-sm space-y-4"
+          >
+            <h2 className="text-lg font-semibold text-slate-800">
+              Datos para Informe Anual
+            </h2>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Fecha de corte
+                </label>
+                <input
+                  type="date"
+                  value={anualForm.fecha_corte}
+                  onChange={(e) =>
+                    setAnualForm({ ...anualForm, fecha_corte: e.target.value })
+                  }
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Período (ej. Enero 2026, Q1 2026)
+                </label>
+                <input
+                  type="text"
+                  value={anualForm.periodo}
+                  onChange={(e) =>
+                    setAnualForm({ ...anualForm, periodo: e.target.value })
+                  }
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {[
+                { key: "cant_estudios_casas", label: "Cantidad de Estudios en Casas" },
+                { key: "asistencia_estudios_casas", label: "Asistencia de Estudios en Casas" },
+                { key: "iglesias_satelites", label: "Iglesias Satélites" },
+                { key: "asistencia_iglesias_satelites", label: "Asistencia de Iglesias Satélites" },
+                { key: "nuevas_iglesias", label: "Nuevas Iglesias" },
+                { key: "asistencia_misiones_locales", label: "Asistencia Misiones Locales" },
+                { key: "estudiantes_fuente_luz", label: "Estudiantes Fuente de Luz" },
+                { key: "estudiantes_seminario", label: "Estudiantes en Seminario" },
+                { key: "estudiantes_instituto", label: "Estudiantes en el Instituto" },
+              ].map((field) => (
+                <div key={field.key}>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    {field.label}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={anualForm[field.key]}
+                    onChange={(e) =>
+                      setAnualForm({
+                        ...anualForm,
+                        [field.key]: e.target.value,
+                      })
+                    }
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div className="flex justify-end pt-2 border-t border-slate-100">
+              <button
+                type="submit"
+                disabled={saving}
+                className="px-5 py-2.5 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 flex items-center gap-2 disabled:opacity-60"
+              >
+                <Save className="w-4 h-4" />
+                {saving ? "Guardando..." : "Guardar Datos Anuales"}
+              </button>
+            </div>
+          </form>
+
+          {/* Historial Informe Anual */}
+          <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-200 font-semibold text-slate-700 text-sm">
+              Registros periódicos guardados
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="bg-slate-50 text-slate-600 text-xs uppercase">
+                  <tr>
+                    <th className="px-4 py-2">Fecha</th>
+                    <th className="px-4 py-2">Período</th>
+                    <th className="px-4 py-2">Est. Casas (Cant/Asist)</th>
+                    <th className="px-4 py-2">Satélites</th>
+                    <th className="px-4 py-2">Nuevas Igl.</th>
+                    <th className="px-4 py-2">F. Luz / Sem. / Inst.</th>
+                    <th className="px-4 py-2 text-right">Acción</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {historialAnual.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan="7"
+                        className="px-4 py-6 text-center text-slate-400"
+                      >
+                        Aún no hay registros de informe anual.
+                      </td>
+                    </tr>
+                  ) : (
+                    historialAnual.map((a) => (
+                      <tr key={a.id} className="hover:bg-slate-50">
+                        <td className="px-4 py-2.5">{a.fecha_corte}</td>
+                        <td className="px-4 py-2.5 font-medium text-slate-800">
+                          {a.periodo || "-"}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          {a.cant_estudios_casas} / {a.asistencia_estudios_casas}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          {a.iglesias_satelites} ({a.asistencia_iglesias_satelites})
+                        </td>
+                        <td className="px-4 py-2.5">{a.nuevas_iglesias}</td>
+                        <td className="px-4 py-2.5">
+                          {a.estudiantes_fuente_luz} / {a.estudiantes_seminario} /{" "}
+                          {a.estudiantes_instituto}
+                        </td>
+                        <td className="px-4 py-2.5 text-right">
+                          <button
+                            onClick={() =>
+                              eliminarRegistro("informes_anuales_datos", a.id)
+                            }
+                            className="text-red-500 hover:text-red-700"
+                          >
+                            <Trash2 className="w-4 h-4 inline" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

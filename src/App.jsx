@@ -5,7 +5,7 @@ import Iglesias from './Iglesias'
 import Miembros from './Miembros'
 import Clases from './Clases'
 import Ministerios from './Ministerios'
-//import Asistencia from './Asistencia'
+import Asistencia from './Asistencia'
 import {
   LayoutDashboard,
   Church,
@@ -195,7 +195,7 @@ export default function App() {
         {activeTab === 'miembros' && <Miembros user={user} />}
         {activeTab === 'clases' && <Clases user={user} />}
         {activeTab === 'ministerios' && <Ministerios user={user} />}
-        {/*activeTab === 'asistencia' && <Asistencia user={user} />*/}
+        {activeTab === 'asistencia' && <Asistencia user={user} />}
       </main>
     </div>
   )
