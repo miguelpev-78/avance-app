@@ -6,6 +6,7 @@ import Miembros from './Miembros'
 import Clases from './Clases'
 import Ministerios from './Ministerios'
 import Asistencia from './Asistencia'
+import Usuarios from './Usuarios'
 import {
   LayoutDashboard,
   Church,
@@ -136,6 +137,10 @@ export default function App() {
 
           {esAdmin && (
             <>
+              <button onClick={() => irA('usuarios')} className={navItemClass('usuarios')}>
+                <ShieldCheck size={18} />
+                Usuarios
+              </button>
               <button onClick={() => irA('miembros')} className={navItemClass('miembros')}>
                 <Users size={18} />
                 Miembros
@@ -200,6 +205,7 @@ export default function App() {
         )}
 
         {activeTab === 'iglesias' && esSuperAdmin && <Iglesias />}
+        {vista === 'usuarios' && esAdmin && <Usuarios user={user} />}
         {activeTab === 'miembros' && esAdmin && <Miembros user={user} />}
         {activeTab === 'clases' && esAdmin && <Clases user={user} />}
         {activeTab === 'ministerios' && esAdmin && <Ministerios user={user} />}
