@@ -2,12 +2,16 @@ import { useEffect, useState } from 'react'
 import { supabase } from './supabaseClient'
 import { Church, Plus, Pencil, Trash2, X, Search } from 'lucide-react'
 import { validarEmail, validarTelefono, limpiarTelefonoInput } from './validaciones'
+import Paginacion from './Paginacion'
+
+const POR_PAGINA = 10
 
 export default function Iglesias() {
   const [iglesias, setIglesias] = useState([])
   const [loading, setLoading] = useState(true)
   const [busqueda, setBusqueda] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
+  const [pagina, setPagina] = useState(1)
 
   const [modalAbierto, setModalAbierto] = useState(false)
   const [editandoId, setEditandoId] = useState(null)
@@ -50,6 +54,7 @@ export default function Iglesias() {
   }
 
   useEffect(() => {
+    setPagina(1)
     const timer = setTimeout(cargarIglesias, 300)
     return () => clearTimeout(timer)
   }, [busqueda])
@@ -131,13 +136,13 @@ export default function Iglesias() {
     e.preventDefault()
     const checkCorreo = validarEmail(form.correo)
     if (!checkCorreo.valido) {
-    setErrorMsg(checkCorreo.mensaje)
-    return
+      setErrorMsg(checkCorreo.mensaje)
+      return
     }
     const checkTel = validarTelefono(form.telefono)
     if (!checkTel.valido) {
-    setErrorMsg(checkTel.mensaje)
-    return
+      setErrorMsg(checkTel.mensaje)
+      return
     }
     setGuardando(true)
     setErrorMsg('')
@@ -165,7 +170,7 @@ export default function Iglesias() {
     if (error) {
       setErrorMsg('Error al guardar: ' + error.message)
     } else {
-      setErrorMsg('')  
+      setErrorMsg('')
       setModalAbierto(false)
       cargarIglesias()
     }
@@ -180,6 +185,12 @@ export default function Iglesias() {
       cargarIglesias()
     }
   }
+
+  const totalPaginas = Math.ceil(iglesias.length / POR_PAGINA)
+  const iglesiasPaginadas = iglesias.slice(
+    (pagina - 1) * POR_PAGINA,
+    pagina * POR_PAGINA
+  )
 
   return (
     <div>
@@ -226,68 +237,78 @@ export default function Iglesias() {
         ) : iglesias.length === 0 ? (
           <div className="p-8 text-center text-slate-500 text-sm">Aún no hay iglesias registradas.</div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  <th className="py-3 px-4">Nombre</th>
-                  <th className="py-3 px-4">País</th>
-                  <th className="py-3 px-4">Ciudad</th>
-                  <th className="py-3 px-4">Contacto</th>
-                  <th className="py-3 px-4">Pastor</th>
-                  <th className="py-3 px-4">Estado</th>
-                  <th className="py-3 px-4 text-right">Acciones</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
-                {iglesias.map((ig) => (
-                  <tr key={ig.id} className="hover:bg-slate-50 transition">
-                    <td className="py-3 px-4 font-medium text-slate-800">{ig.nombre}</td>
-                    <td className="py-3 px-4 text-slate-600">{ig.pais || '-'}</td>
-                    <td className="py-3 px-4 text-slate-600">{ig.ciudad || '-'}</td>
-                    <td className="py-3 px-4 text-slate-600">
-                      <div className="flex flex-col">
-                        <span>{ig.correo || '-'}</span>
-                        {ig.telefono && (
-                          <span className="text-xs text-slate-400">{ig.telefono}</span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 text-slate-600">
-                      {ig.pastor_miembro?.nombre_completo || (
-                        <span className="text-slate-400 italic">Sin asignar</span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4">
-                      <span
-                        className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                          ig.activo ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {ig.activo ? 'Activa' : 'Inactiva'}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          onClick={() => abrirEditar(ig)}
-                          className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition"
-                        >
-                          <Pencil size={16} />
-                        </button>
-                        <button
-                          onClick={() => eliminarIglesia(ig.id, ig.nombre)}
-                          className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </td>
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    <th className="py-3 px-4">Nombre</th>
+                    <th className="py-3 px-4">País</th>
+                    <th className="py-3 px-4">Ciudad</th>
+                    <th className="py-3 px-4">Contacto</th>
+                    <th className="py-3 px-4">Pastor</th>
+                    <th className="py-3 px-4">Estado</th>
+                    <th className="py-3 px-4 text-right">Acciones</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {iglesiasPaginadas.map((ig) => (
+                    <tr key={ig.id} className="hover:bg-slate-50 transition">
+                      <td className="py-3 px-4 font-medium text-slate-800">{ig.nombre}</td>
+                      <td className="py-3 px-4 text-slate-600">{ig.pais || '-'}</td>
+                      <td className="py-3 px-4 text-slate-600">{ig.ciudad || '-'}</td>
+                      <td className="py-3 px-4 text-slate-600">
+                        <div className="flex flex-col">
+                          <span>{ig.correo || '-'}</span>
+                          {ig.telefono && (
+                            <span className="text-xs text-slate-400">{ig.telefono}</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-slate-600">
+                        {ig.pastor_miembro?.nombre_completo || (
+                          <span className="text-slate-400 italic">Sin asignar</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                            ig.activo ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {ig.activo ? 'Activa' : 'Inactiva'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            onClick={() => abrirEditar(ig)}
+                            className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition"
+                          >
+                            <Pencil size={16} />
+                          </button>
+                          <button
+                            onClick={() => eliminarIglesia(ig.id, ig.nombre)}
+                            className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <Paginacion
+              pagina={pagina}
+              totalPaginas={totalPaginas}
+              totalItems={iglesias.length}
+              porPagina={POR_PAGINA}
+              onChange={setPagina}
+            />
+          </>
         )}
       </div>
 
@@ -298,30 +319,36 @@ export default function Iglesias() {
               <h2 className="text-lg font-bold text-slate-800">
                 {editandoId ? 'Editar Iglesia' : 'Nueva Iglesia'}
               </h2>
-              <button onClick={() => {setModalAbierto(false);setErrorMsg('')}} className="text-slate-400 hover:text-slate-600">
+              <button
+                onClick={() => {
+                  setModalAbierto(false)
+                  setErrorMsg('')
+                }}
+                className="text-slate-400 hover:text-slate-600"
+              >
                 <X size={20} />
               </button>
             </div>
 
             <form onSubmit={guardarIglesia} className="p-6 space-y-4">
-                {errorMsg && (
+              {errorMsg && (
                 <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
-                    {errorMsg}
+                  {errorMsg}
                 </div>
-                )}
-                <div>
+              )}
+              <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">
-                    Nombre *
+                  Nombre *
                 </label>
                 <input
-                    type="text"
-                    required
-                    value={form.nombre}
-                    onChange={(e) => setForm({ ...form, nombre: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    placeholder="Ej. Iglesia Central"
+                  type="text"
+                  required
+                  value={form.nombre}
+                  onChange={(e) => setForm({ ...form, nombre: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  placeholder="Ej. Iglesia Central"
                 />
-                </div>
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -362,7 +389,9 @@ export default function Iglesias() {
                   <input
                     type="text"
                     value={form.telefono}
-                    onChange={(e) => setForm({ ...form, telefono: limpiarTelefonoInput(e.target.value) })}
+                    onChange={(e) =>
+                      setForm({ ...form, telefono: limpiarTelefonoInput(e.target.value) })
+                    }
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     placeholder="Ej. 2666-0000"
                   />
@@ -388,7 +417,10 @@ export default function Iglesias() {
                     Pastor (buscar miembro)
                   </label>
                   <div className="relative">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                    <Search
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                      size={16}
+                    />
                     <input
                       type="text"
                       value={busquedaPastor}
@@ -453,7 +485,10 @@ export default function Iglesias() {
               <div className="flex items-center justify-end gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={() => {setModalAbierto(false); setErrorMsg('')}}
+                  onClick={() => {
+                    setModalAbierto(false)
+                    setErrorMsg('')
+                  }}
                   className="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
                 >
                   Cancelar
