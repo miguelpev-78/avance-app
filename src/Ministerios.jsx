@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './supabaseClient'
-import { HandHeart, Plus, Pencil, Trash2, X, Search, Users, UserPlus } from 'lucide-react'
+import { HandHeart, Plus, Pencil, Trash2, X, Search, Users, UserPlus, Check } from 'lucide-react'
+
+const normalizar = (txt = '') =>
+  String(txt)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
 
 export default function Ministerios({ user }) {
   const rol = user?.app_metadata?.rol || 'admin'
@@ -30,6 +36,7 @@ export default function Ministerios({ user }) {
   const [equipo, setEquipo] = useState([])
   const [miembrosDisponibles, setMiembrosDisponibles] = useState([])
   const [nuevoMiembroId, setNuevoMiembroId] = useState('')
+  const [busquedaMiembro, setBusquedaMiembro] = useState('')
   const [nuevoRol, setNuevoRol] = useState('Servidor')
   const [cargandoEquipo, setCargandoEquipo] = useState(false)
   const [errorEquipo, setErrorEquipo] = useState('')
@@ -154,6 +161,7 @@ export default function Ministerios({ user }) {
     setModalEquipo(true)
     setErrorEquipo('')
     setNuevoMiembroId('')
+    setBusquedaMiembro('')
     setNuevoRol('Servidor')
     await cargarEquipoYMiembros(min)
   }
@@ -213,6 +221,7 @@ export default function Ministerios({ user }) {
       )
     } else {
       setNuevoMiembroId('')
+      setBusquedaMiembro('')
       setNuevoRol('Servidor')
       cargarEquipoYMiembros(ministerioSel)
     }
@@ -227,9 +236,15 @@ export default function Ministerios({ user }) {
     }
   }
 
-  // Filtrar miembros que aún no están en el equipo
+  // Filtrar miembros que aún no están en el equipo + texto de búsqueda
   const idsEnEquipo = new Set(equipo.map((item) => item.miembro_id))
   const opcionesMiembros = miembrosDisponibles.filter((m) => !idsEnEquipo.has(m.id))
+  const opcionesFiltradas = opcionesMiembros.filter((m) => {
+    const q = normalizar(busquedaMiembro.trim())
+    if (!q) return true
+    return normalizar(m.nombre_completo || '').includes(q)
+  })
+  const miembroSeleccionado = opcionesMiembros.find((m) => m.id === nuevoMiembroId)
 
   return (
     <div>
@@ -463,7 +478,7 @@ export default function Ministerios({ user }) {
                 </div>
               )}
 
-              {/* Formulario para agregar miembro */}
+              {/* Formulario para agregar miembro con buscador */}
               <form
                 onSubmit={agregarAlEquipo}
                 className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3"
@@ -471,37 +486,90 @@ export default function Ministerios({ user }) {
                 <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
                   <UserPlus size={14} /> Agregar servidor
                 </p>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <select
-                    required
-                    value={nuevoMiembroId}
-                    onChange={(e) => setNuevoMiembroId(e.target.value)}
-                    className="sm:col-span-2 px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  >
-                    <option value="">Selecciona un miembro...</option>
-                    {opcionesMiembros.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.nombre_completo}
-                      </option>
-                    ))}
-                  </select>
+
+                {/* Buscador de miembros */}
+                <div className="relative">
+                  <Search
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                    size={16}
+                  />
+                  <input
+                    type="text"
+                    value={busquedaMiembro}
+                    onChange={(e) => {
+                      setBusquedaMiembro(e.target.value)
+                      if (nuevoMiembroId) setNuevoMiembroId('')
+                    }}
+                    placeholder="Buscar miembro por nombre..."
+                    className="w-full pl-9 pr-8 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  {busquedaMiembro && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBusquedaMiembro('')
+                        setNuevoMiembroId('')
+                      }}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      title="Limpiar búsqueda"
+                    >
+                      <X size={15} />
+                    </button>
+                  )}
+                </div>
+
+                {/* Lista filtrada con scroll */}
+                <div className="max-h-40 overflow-y-auto bg-white border border-slate-200 rounded-lg divide-y divide-slate-100">
+                  {opcionesMiembros.length === 0 ? (
+                    <p className="p-3 text-center text-xs text-slate-400">
+                      Todos los miembros activos ya están en este equipo.
+                    </p>
+                  ) : opcionesFiltradas.length === 0 ? (
+                    <p className="p-3 text-center text-xs text-slate-400">
+                      No se encontraron miembros con "{busquedaMiembro}".
+                    </p>
+                  ) : (
+                    opcionesFiltradas.map((m) => {
+                      const seleccionado = nuevoMiembroId === m.id
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => {
+                            setNuevoMiembroId(m.id)
+                            setBusquedaMiembro(m.nombre_completo || '')
+                          }}
+                          className={`w-full text-left px-3 py-2 text-sm flex items-center justify-between transition ${
+                            seleccionado
+                              ? 'bg-indigo-50 text-indigo-700 font-medium'
+                              : 'text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          <span className="truncate">{m.nombre_completo}</span>
+                          {seleccionado && <Check size={16} className="text-indigo-600 shrink-0" />}
+                        </button>
+                      )
+                    })
+                  )}
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
                   <select
                     value={nuevoRol}
                     onChange={(e) => setNuevoRol(e.target.value)}
-                    className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   >
                     <option value="Líder">Líder</option>
                     <option value="Coordinador">Coordinador</option>
                     <option value="Servidor">Servidor</option>
                   </select>
-                </div>
-                <div className="flex justify-end">
+
                   <button
                     type="submit"
                     disabled={!nuevoMiembroId}
                     className="px-4 py-1.5 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg disabled:opacity-50 transition"
                   >
-                    Asignar
+                    {miembroSeleccionado ? `Asignar` : 'Asignar'}
                   </button>
                 </div>
               </form>
