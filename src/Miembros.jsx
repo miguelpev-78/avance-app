@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react'
 import { supabase } from './supabaseClient'
 import { validarEmail, validarTelefono, limpiarTelefonoInput } from './validaciones'
 import { Users, Plus, Pencil, Trash2, X, Search, CheckCircle2 } from 'lucide-react'
+import Paginacion from './Paginacion'
+
+const POR_PAGINA = 10
 
 export default function Miembros({ user }) {
   const rol = user?.app_metadata?.rol || 'admin'
@@ -14,6 +17,7 @@ export default function Miembros({ user }) {
   const [loading, setLoading] = useState(true)
   const [busqueda, setBusqueda] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
+  const [pagina, setPagina] = useState(1)
 
   const [modalAbierto, setModalAbierto] = useState(false)
   const [editandoId, setEditandoId] = useState(null)
@@ -79,6 +83,7 @@ export default function Miembros({ user }) {
   }, [esSuperAdmin])
 
   useEffect(() => {
+    setPagina(1)
     const timer = setTimeout(cargarMiembros, 300)
     return () => clearTimeout(timer)
   }, [busqueda])
@@ -130,8 +135,6 @@ export default function Miembros({ user }) {
   const guardarMiembro = async (e) => {
     e.preventDefault()
     setErrorMsg('')
-
-    
 
     const checkCorreo = validarEmail(form.email)
     if (!checkCorreo.valido) {
@@ -190,6 +193,12 @@ export default function Miembros({ user }) {
     }
   }
 
+  const totalPaginas = Math.ceil(miembros.length / POR_PAGINA)
+  const miembrosPaginados = miembros.slice(
+    (pagina - 1) * POR_PAGINA,
+    pagina * POR_PAGINA
+  )
+
   return (
     <div>
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
@@ -235,77 +244,87 @@ export default function Miembros({ user }) {
         ) : miembros.length === 0 ? (
           <div className="p-8 text-center text-slate-500 text-sm">Aún no hay miembros registrados.</div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  <th className="py-3 px-4">Nombre</th>
-                  <th className="py-3 px-4">Género</th>
-                  <th className="py-3 px-4">Clase</th>
-                  {esSuperAdmin && <th className="py-3 px-4">Iglesia</th>}
-                  <th className="py-3 px-4">Teléfono</th>
-                  <th className="py-3 px-4">Correo</th>
-                  <th className="py-3 px-4">Estado</th>
-                  <th className="py-3 px-4 text-right">Acciones</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
-                {miembros.map((m) => (
-                  <tr key={m.id} className="hover:bg-slate-50 transition">
-                    <td className="py-3 px-4 font-medium text-slate-800">
-                      <div className="flex items-center gap-1.5">
-                        <span>{m.nombre_completo}</span>
-                        {m.ministerio_miembros && m.ministerio_miembros.length > 0 && (
-                          <span
-                            title={`Sirve en: ${m.ministerio_miembros.map((mm) => mm.ministerios?.nombre).filter(Boolean).join(', ')}`}
-                            className="inline-flex items-center text-emerald-600"
-                          >
-                            <CheckCircle2 size={15} />
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 text-slate-600">
-                      {m.genero === 'M' ? 'Hombre' : m.genero === 'F' ? 'Mujer' : '-'}
-                    </td>
-                    <td className="py-3 px-4 text-slate-600">
-                      {m.clases?.nombre || <span className="text-slate-400 italic">Sin asignar</span>}
-                    </td>
-                    {esSuperAdmin && (
-                      <td className="py-3 px-4 text-slate-600">{m.iglesias?.nombre || '-'}</td>
-                    )}
-                    <td className="py-3 px-4 text-slate-600">{m.telefono || '-'}</td>
-                    <td className="py-3 px-4 text-slate-600">{m.email || '-'}</td>
-                    <td className="py-3 px-4">
-                      <span
-                        className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                          m.activo ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {m.activo ? 'Activo' : 'Inactivo'}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          onClick={() => abrirEditar(m)}
-                          className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition"
-                        >
-                          <Pencil size={16} />
-                        </button>
-                        <button
-                          onClick={() => eliminarMiembro(m.id, m.nombre_completo)}
-                          className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </td>
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    <th className="py-3 px-4">Nombre</th>
+                    <th className="py-3 px-4">Género</th>
+                    <th className="py-3 px-4">Clase</th>
+                    {esSuperAdmin && <th className="py-3 px-4">Iglesia</th>}
+                    <th className="py-3 px-4">Teléfono</th>
+                    <th className="py-3 px-4">Correo</th>
+                    <th className="py-3 px-4">Estado</th>
+                    <th className="py-3 px-4 text-right">Acciones</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {miembrosPaginados.map((m) => (
+                    <tr key={m.id} className="hover:bg-slate-50 transition">
+                      <td className="py-3 px-4 font-medium text-slate-800">
+                        <div className="flex items-center gap-1.5">
+                          <span>{m.nombre_completo}</span>
+                          {m.ministerio_miembros && m.ministerio_miembros.length > 0 && (
+                            <span
+                              title={`Sirve en: ${m.ministerio_miembros.map((mm) => mm.ministerios?.nombre).filter(Boolean).join(', ')}`}
+                              className="inline-flex items-center text-emerald-600"
+                            >
+                              <CheckCircle2 size={15} />
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-slate-600">
+                        {m.genero === 'M' ? 'Hombre' : m.genero === 'F' ? 'Mujer' : '-'}
+                      </td>
+                      <td className="py-3 px-4 text-slate-600">
+                        {m.clases?.nombre || <span className="text-slate-400 italic">Sin asignar</span>}
+                      </td>
+                      {esSuperAdmin && (
+                        <td className="py-3 px-4 text-slate-600">{m.iglesias?.nombre || '-'}</td>
+                      )}
+                      <td className="py-3 px-4 text-slate-600">{m.telefono || '-'}</td>
+                      <td className="py-3 px-4 text-slate-600">{m.email || '-'}</td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                            m.activo ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {m.activo ? 'Activo' : 'Inactivo'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            onClick={() => abrirEditar(m)}
+                            className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition"
+                          >
+                            <Pencil size={16} />
+                          </button>
+                          <button
+                            onClick={() => eliminarMiembro(m.id, m.nombre_completo)}
+                            className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <Paginacion
+              pagina={pagina}
+              totalPaginas={totalPaginas}
+              totalItems={miembros.length}
+              porPagina={POR_PAGINA}
+              onChange={setPagina}
+            />
+          </>
         )}
       </div>
 
