@@ -251,6 +251,22 @@ export default function Asistencia({
     return clases.filter((c) => c.maestro_id === userId);
   }, [clases, puedeEditar, userId]);
 
+  // Historial filtrado: los admins ven todo; el maestro solo ve los registros de sus clases (o la seleccionada)
+  const historialListasVisible = useMemo(() => {
+    if (puedeEditar) {
+    // Si un admin elige una clase específica, también puede ver solo las listas de esa clase
+    if (listaForm.tipo === "clase" && listaForm.clase_id) {
+      return historialListas.filter((s) => s.clase_id === listaForm.clase_id);
+    }
+    return historialListas;
+   }
+
+  const idsPermitidos = new Set(clasesVisibles.map((c) => c.id));
+  return historialListas.filter(
+    (s) => s.tipo === "clase" && idsPermitidos.has(s.clase_id)
+  );
+    }, [historialListas, puedeEditar, clasesVisibles, listaForm.tipo, listaForm.clase_id]);
+
   // Si solo tiene 1 clase asignada, se selecciona automáticamente
   useEffect(() => {
     if (
@@ -1171,7 +1187,7 @@ export default function Asistencia({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {historialListas.length === 0 ? (
+                  {historialListasVisible.length === 0 ? (
                     <tr>
                       <td
                         colSpan={puedeEditar ? 6 : 5}
@@ -1181,7 +1197,7 @@ export default function Asistencia({
                       </td>
                     </tr>
                   ) : (
-                    historialListas.map((s) => (
+                    historialListasVisible.map((s) => (
                       <tr key={s.id} className="hover:bg-slate-50">
                         <td className="px-4 py-2.5">{s.fecha}</td>
                         <td className="px-4 py-2.5 capitalize">{s.tipo}</td>
