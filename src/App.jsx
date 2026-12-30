@@ -152,6 +152,12 @@ export default function App() {
               </button>
             </>
           )}
+
+          {/* Asistencia visible para todos los roles */}
+          <button onClick={() => irA('asistencia')} className={navItemClass('asistencia')}>
+            <CalendarCheck size={18} />
+            Asistencia
+          </button>
         </nav>
 
         <div className="p-4 border-t border-slate-800">
