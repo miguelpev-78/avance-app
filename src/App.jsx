@@ -17,7 +17,7 @@ import {
   LogOut,
   Menu,
   X,
-  ShieldCheck
+  ShieldCheck,
 } from 'lucide-react'
 
 export default function App() {
@@ -58,16 +58,48 @@ export default function App() {
   }
 
   const user = session.user
-  const rol = user?.app_metadata?.rol || 'maestro'
+  const meta = user?.app_metadata || {}
+
+  // Normalización de los 5 roles
+  const rawRol = String(meta.rol || 'estandar').toLowerCase()
+  const rol =
+    rawRol === 'admin_iglesia'
+      ? 'admin'
+      : rawRol === 'maestro'
+      ? 'estandar'
+      : rawRol
+
   const esSuperAdmin = rol === 'super_admin'
-  const esAdminIglesia = rol === 'admin' || rol === 'admin_iglesia'
-  const esAdmin = esSuperAdmin || esAdminIglesia
+  const esAdmin = esSuperAdmin || rol === 'admin'
+  const esPrivilegiado = rol === 'privilegiado'
+  const esEstandar = rol === 'estandar'
+  const esCliente = rol === 'cliente'
+
+  const tipoEstandar = String(meta.tipo_estandar || 'maestro').toLowerCase() // 'maestro' | 'ujier'
+  const modulosPermitidos = Array.isArray(meta.modulos_permitidos)
+    ? meta.modulos_permitidos
+    : []
+  const iglesiaId = meta.iglesia_id || null
+
+  // Función central para saber qué módulos puede ver cada usuario
+  const puedeVer = (modulo) => {
+    if (esAdmin) return true
+    if (esEstandar) return modulo === 'asistencia'
+    if (esPrivilegiado || esCliente) return modulosPermitidos.includes(modulo)
+    return false
+  }
+
   const etiquetaRol = esSuperAdmin
     ? 'Super Admin'
-    : esAdminIglesia
+    : rol === 'admin'
     ? 'Admin Iglesia'
-    : 'Maestro'
-  const iglesiaId = user?.app_metadata?.iglesia_id || null
+    : esPrivilegiado
+    ? 'Privilegiado'
+    : esCliente
+    ? 'Cliente (Solo lectura)'
+    : tipoEstandar === 'ujier'
+    ? 'Estándar (Ujier)'
+    : 'Estándar (Maestro)'
 
   const irA = (tab) => {
     setActiveTab(tab)
@@ -137,33 +169,39 @@ export default function App() {
           )}
 
           {esAdmin && (
-            <>
-              <button onClick={() => irA('usuarios')} className={navItemClass('usuarios')}>
-                <ShieldCheck size={18} />
-                Usuarios
-              </button>
-              <button onClick={() => irA('miembros')} className={navItemClass('miembros')}>
-                <Users size={18} />
-                Miembros
-              </button>
-
-              <button onClick={() => irA('clases')} className={navItemClass('clases')}>
-                <BookOpen size={18} />
-                Clases
-              </button>
-
-              <button onClick={() => irA('ministerios')} className={navItemClass('ministerios')}>
-                <HandHeart size={18} />
-                Ministerios
-              </button>
-            </>
+            <button onClick={() => irA('usuarios')} className={navItemClass('usuarios')}>
+              <ShieldCheck size={18} />
+              Usuarios
+            </button>
           )}
 
-          {/* Asistencia visible para todos los roles */}
-          <button onClick={() => irA('asistencia')} className={navItemClass('asistencia')}>
-            <CalendarCheck size={18} />
-            Asistencia
-          </button>
+          {puedeVer('miembros') && (
+            <button onClick={() => irA('miembros')} className={navItemClass('miembros')}>
+              <Users size={18} />
+              Miembros
+            </button>
+          )}
+
+          {puedeVer('clases') && (
+            <button onClick={() => irA('clases')} className={navItemClass('clases')}>
+              <BookOpen size={18} />
+              Clases
+            </button>
+          )}
+
+          {puedeVer('ministerios') && (
+            <button onClick={() => irA('ministerios')} className={navItemClass('ministerios')}>
+              <HandHeart size={18} />
+              Ministerios
+            </button>
+          )}
+
+          {puedeVer('asistencia') && (
+            <button onClick={() => irA('asistencia')} className={navItemClass('asistencia')}>
+              <CalendarCheck size={18} />
+              Asistencia
+            </button>
+          )}
         </nav>
 
         <div className="p-4 border-t border-slate-800">
@@ -201,20 +239,41 @@ export default function App() {
                   <p className="text-xs font-mono text-slate-700 mt-2 break-all">{iglesiaId}</p>
                 </div>
               )}
+
+              {(esPrivilegiado || esCliente) && (
+                <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                  <p className="text-xs text-slate-500 uppercase font-semibold">
+                    Módulos asignados
+                  </p>
+                  <p className="text-sm font-medium text-slate-700 mt-2">
+                    {modulosPermitidos.length > 0
+                      ? modulosPermitidos.join(', ')
+                      : 'Ninguno asignado'}
+                  </p>
+                </div>
+              )}
             </div>
           </div>
         )}
 
         {activeTab === 'iglesias' && esSuperAdmin && <Iglesias />}
         {activeTab === 'usuarios' && esAdmin && <Usuarios user={user} />}
-        {activeTab === 'miembros' && esAdmin && <Miembros user={user} />}
-        {activeTab === 'clases' && esAdmin && <Clases user={user} />}
-        {activeTab === 'ministerios' && esAdmin && <Ministerios user={user} />}
-        {activeTab === 'asistencia' && (
+        {activeTab === 'miembros' && puedeVer('miembros') && (
+          <Miembros user={user} soloLectura={esCliente} />
+        )}
+        {activeTab === 'clases' && puedeVer('clases') && (
+          <Clases user={user} soloLectura={esCliente} />
+        )}
+        {activeTab === 'ministerios' && puedeVer('ministerios') && (
+          <Ministerios user={user} soloLectura={esCliente} />
+        )}
+        {activeTab === 'asistencia' && puedeVer('asistencia') && (
           <Asistencia
             iglesiaId={iglesiaId}
             userRol={rol}
             userId={user.id}
+            tipoEstandar={tipoEstandar}
+            soloLectura={esCliente}
           />
         )}
       </main>
