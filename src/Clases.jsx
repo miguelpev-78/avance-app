@@ -9,6 +9,7 @@ export default function Clases({ user }) {
 
   const [clases, setClases] = useState([])
   const [iglesias, setIglesias] = useState([])
+  const [maestros, setMaestros] = useState([])
   const [loading, setLoading] = useState(true)
   const [busqueda, setBusqueda] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
@@ -22,6 +23,7 @@ export default function Clases({ user }) {
     edad_max: '',
     activo: true,
     iglesia_id: esSuperAdmin ? '' : miIglesiaId || '',
+    maestro_id: '',
   })
 
   const cargarIglesias = async () => {
@@ -31,6 +33,19 @@ export default function Clases({ user }) {
       .select('id, nombre')
       .order('nombre', { ascending: true })
     setIglesias(data || [])
+  }
+
+  const cargarMaestros = async (idIglesia) => {
+    if (!idIglesia) {
+      setMaestros([])
+      return
+    }
+    const { data, error } = await supabase.rpc('obtener_maestros_iglesia', {
+      p_iglesia_id: idIglesia,
+    })
+    if (!error) {
+      setMaestros(data || [])
+    }
   }
 
   const cargarClases = async () => {
@@ -57,22 +72,34 @@ export default function Clases({ user }) {
 
   useEffect(() => {
     cargarIglesias()
-  }, [esSuperAdmin])
+    if (!esSuperAdmin && miIglesiaId) {
+      cargarMaestros(miIglesiaId)
+    }
+  }, [esSuperAdmin, miIglesiaId])
 
   useEffect(() => {
     const timer = setTimeout(cargarClases, 300)
     return () => clearTimeout(timer)
   }, [busqueda])
 
+  // Cuando el super_admin cambia de iglesia en el modal, recargamos los maestros de esa iglesia
+  useEffect(() => {
+    if (modalAbierto && form.iglesia_id) {
+      cargarMaestros(form.iglesia_id)
+    }
+  }, [modalAbierto, form.iglesia_id])
+
   const abrirNuevo = () => {
     setErrorMsg('')
     setEditandoId(null)
+    const iglesiaInicial = esSuperAdmin ? (iglesias[0]?.id || '') : miIglesiaId || ''
     setForm({
       nombre: '',
       edad_min: '',
       edad_max: '',
       activo: true,
-      iglesia_id: esSuperAdmin ? (iglesias[0]?.id || '') : miIglesiaId || '',
+      iglesia_id: iglesiaInicial,
+      maestro_id: '',
     })
     setModalAbierto(true)
   }
@@ -86,6 +113,7 @@ export default function Clases({ user }) {
       edad_max: clase.edad_max ?? '',
       activo: clase.activo ?? true,
       iglesia_id: clase.iglesia_id || '',
+      maestro_id: clase.maestro_id || '',
     })
     setModalAbierto(true)
   }
@@ -120,6 +148,7 @@ export default function Clases({ user }) {
       edad_max: edadMax,
       activo: form.activo,
       iglesia_id: iglesiaFinal,
+      maestro_id: form.maestro_id || null,
     }
 
     let error
@@ -155,6 +184,12 @@ export default function Clases({ user }) {
     if (min !== null) return `${min}+ años`
     if (max !== null) return `Hasta ${max} años`
     return 'Sin rango definido'
+  }
+
+  const obtenerCorreoMaestro = (maestroId) => {
+    if (!maestroId) return 'Sin asignar'
+    const m = maestros.find((u) => u.id === maestroId)
+    return m ? m.email : 'Asignado'
   }
 
   return (
@@ -208,6 +243,7 @@ export default function Clases({ user }) {
                 <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider">
                   <th className="py-3 px-4">Clase</th>
                   <th className="py-3 px-4">Rango de edad</th>
+                  <th className="py-3 px-4">Maestro</th>
                   {esSuperAdmin && <th className="py-3 px-4">Iglesia</th>}
                   <th className="py-3 px-4">Estado</th>
                   <th className="py-3 px-4 text-right">Acciones</th>
@@ -219,6 +255,9 @@ export default function Clases({ user }) {
                     <td className="py-3 px-4 font-medium text-slate-800">{clase.nombre}</td>
                     <td className="py-3 px-4 text-slate-600">
                       {formatearRango(clase.edad_min, clase.edad_max)}
+                    </td>
+                    <td className="py-3 px-4 text-slate-600">
+                      {obtenerCorreoMaestro(clase.maestro_id)}
                     </td>
                     {esSuperAdmin && (
                       <td className="py-3 px-4 text-slate-600">
@@ -330,7 +369,9 @@ export default function Clases({ user }) {
                   <select
                     required
                     value={form.iglesia_id}
-                    onChange={(e) => setForm({ ...form, iglesia_id: e.target.value })}
+                    onChange={(e) =>
+                      setForm({ ...form, iglesia_id: e.target.value, maestro_id: '' })
+                    }
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   >
                     <option value="">Selecciona una iglesia...</option>
@@ -342,6 +383,24 @@ export default function Clases({ user }) {
                   </select>
                 </div>
               )}
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Maestro asignado
+                </label>
+                <select
+                  value={form.maestro_id || ''}
+                  onChange={(e) => setForm({ ...form, maestro_id: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option value="">Sin asignar</option>
+                  {maestros.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.email} ({m.rol})
+                    </option>
+                  ))}
+                </select>
+              </div>
 
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Estado</label>
