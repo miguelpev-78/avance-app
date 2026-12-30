@@ -14,6 +14,9 @@ import {
   Pencil,
   RotateCcw,
 } from "lucide-react";
+import Paginacion from "./Paginacion";
+
+const POR_PAGINA = 10;
 
 const SERVICIOS_BASE = [
   "Culto Domingo AM",
@@ -111,6 +114,11 @@ export default function Asistencia({
   const [historialListas, setHistorialListas] = useState([]);
   const [historialAnual, setHistorialAnual] = useState([]);
 
+  // Paginación de las 3 tablas
+  const [paginaCultos, setPaginaCultos] = useState(1);
+  const [paginaListas, setPaginaListas] = useState(1);
+  const [paginaAnual, setPaginaAnual] = useState(1);
+
   // Form Cultos / Especiales + estado de edición
   const [nuevoCultoNombre, setNuevoCultoNombre] = useState("");
   const [showAddCulto, setShowAddCulto] = useState(false);
@@ -200,20 +208,17 @@ export default function Asistencia({
           .from("cultos_asistencia")
           .select("*")
           .eq("iglesia_id", idIglesia)
-          .order("fecha", { ascending: false })
-          .limit(30),
+          .order("fecha", { ascending: false }),
         supabase
           .from("sesiones_lista")
           .select("*, sesiones_lista_detalle(miembro_id, presente)")
           .eq("iglesia_id", idIglesia)
-          .order("fecha", { ascending: false })
-          .limit(30),
+          .order("fecha", { ascending: false }),
         supabase
           .from("informes_anuales_datos")
           .select("*")
           .eq("iglesia_id", idIglesia)
-          .order("fecha_corte", { ascending: false })
-          .limit(20),
+          .order("fecha_corte", { ascending: false }),
       ]);
 
       if (resCatalogo.data) setCatalogoCultos(resCatalogo.data);
@@ -235,7 +240,12 @@ export default function Asistencia({
   };
 
   useEffect(() => {
-    if (iglesiaActivaId) cargarDatos(iglesiaActivaId);
+    if (iglesiaActivaId) {
+      setPaginaCultos(1);
+      setPaginaListas(1);
+      setPaginaAnual(1);
+      cargarDatos(iglesiaActivaId);
+    }
   }, [iglesiaActivaId]);
 
   const opcionesServicios = useMemo(() => {
@@ -254,18 +264,28 @@ export default function Asistencia({
   // Historial filtrado: los admins ven todo; el maestro solo ve los registros de sus clases (o la seleccionada)
   const historialListasVisible = useMemo(() => {
     if (puedeEditar) {
-    // Si un admin elige una clase específica, también puede ver solo las listas de esa clase
-    if (listaForm.tipo === "clase" && listaForm.clase_id) {
-      return historialListas.filter((s) => s.clase_id === listaForm.clase_id);
+      if (listaForm.tipo === "clase" && listaForm.clase_id) {
+        return historialListas.filter((s) => s.clase_id === listaForm.clase_id);
+      }
+      return historialListas;
     }
-    return historialListas;
-   }
 
-  const idsPermitidos = new Set(clasesVisibles.map((c) => c.id));
-  return historialListas.filter(
-    (s) => s.tipo === "clase" && idsPermitidos.has(s.clase_id)
-  );
-    }, [historialListas, puedeEditar, clasesVisibles, listaForm.tipo, listaForm.clase_id]);
+    const idsPermitidos = new Set(clasesVisibles.map((c) => c.id));
+    return historialListas.filter(
+      (s) => s.tipo === "clase" && idsPermitidos.has(s.clase_id)
+    );
+  }, [
+    historialListas,
+    puedeEditar,
+    clasesVisibles,
+    listaForm.tipo,
+    listaForm.clase_id,
+  ]);
+
+  // Volver a la página 1 si cambia la clase o el tipo de lista
+  useEffect(() => {
+    setPaginaListas(1);
+  }, [listaForm.tipo, listaForm.clase_id]);
 
   // Si solo tiene 1 clase asignada, se selecciona automáticamente
   useEffect(() => {
@@ -596,6 +616,27 @@ export default function Asistencia({
 
   const totalPresentes = Object.values(presentes).filter(Boolean).length;
 
+  // Cálculos de paginación para las 3 tablas
+  const totalPaginasCultos = Math.ceil(historialCultos.length / POR_PAGINA);
+  const cultosPaginados = historialCultos.slice(
+    (paginaCultos - 1) * POR_PAGINA,
+    paginaCultos * POR_PAGINA
+  );
+
+  const totalPaginasListas = Math.ceil(
+    historialListasVisible.length / POR_PAGINA
+  );
+  const listasPaginadas = historialListasVisible.slice(
+    (paginaListas - 1) * POR_PAGINA,
+    paginaListas * POR_PAGINA
+  );
+
+  const totalPaginasAnual = Math.ceil(historialAnual.length / POR_PAGINA);
+  const anualPaginado = historialAnual.slice(
+    (paginaAnual - 1) * POR_PAGINA,
+    paginaAnual * POR_PAGINA
+  );
+
   return (
     <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-5">
       {/* Encabezado */}
@@ -896,7 +937,7 @@ export default function Asistencia({
                       </td>
                     </tr>
                   ) : (
-                    historialCultos.map((r) => (
+                    cultosPaginados.map((r) => (
                       <tr key={r.id} className="hover:bg-slate-50">
                         <td className="px-4 py-2.5 whitespace-nowrap">
                           {r.fecha}
@@ -921,7 +962,7 @@ export default function Asistencia({
                             <button
                               onClick={() => iniciarEdicionCulto(r)}
                               className="text-indigo-600 hover:text-indigo-800"
-                              title="Editar registro"
+                              title="Editar culto"
                             >
                               <Pencil className="w-4 h-4 inline" />
                             </button>
@@ -930,7 +971,7 @@ export default function Asistencia({
                                 eliminarRegistro("cultos_asistencia", r.id)
                               }
                               className="text-red-500 hover:text-red-700"
-                              title="Eliminar registro"
+                              title="Eliminar culto"
                             >
                               <Trash2 className="w-4 h-4 inline" />
                             </button>
@@ -942,6 +983,14 @@ export default function Asistencia({
                 </tbody>
               </table>
             </div>
+
+            <Paginacion
+              pagina={paginaCultos}
+              totalPaginas={totalPaginasCultos}
+              totalItems={historialCultos.length}
+              porPagina={POR_PAGINA}
+              onChange={setPaginaCultos}
+            />
           </div>
         </div>
       )}
@@ -1197,7 +1246,7 @@ export default function Asistencia({
                       </td>
                     </tr>
                   ) : (
-                    historialListasVisible.map((s) => (
+                    listasPaginadas.map((s) => (
                       <tr key={s.id} className="hover:bg-slate-50">
                         <td className="px-4 py-2.5">{s.fecha}</td>
                         <td className="px-4 py-2.5 capitalize">{s.tipo}</td>
@@ -1236,6 +1285,14 @@ export default function Asistencia({
                 </tbody>
               </table>
             </div>
+
+            <Paginacion
+              pagina={paginaListas}
+              totalPaginas={totalPaginasListas}
+              totalItems={historialListasVisible.length}
+              porPagina={POR_PAGINA}
+              onChange={setPaginaListas}
+            />
           </div>
         </div>
       )}
@@ -1364,7 +1421,7 @@ export default function Asistencia({
                       </td>
                     </tr>
                   ) : (
-                    historialAnual.map((a) => (
+                    anualPaginado.map((a) => (
                       <tr key={a.id} className="hover:bg-slate-50">
                         <td className="px-4 py-2.5">{a.fecha_corte}</td>
                         <td className="px-4 py-2.5 font-medium text-slate-800">
@@ -1400,6 +1457,14 @@ export default function Asistencia({
                 </tbody>
               </table>
             </div>
+
+            <Paginacion
+              pagina={paginaAnual}
+              totalPaginas={totalPaginasAnual}
+              totalItems={historialAnual.length}
+              porPagina={POR_PAGINA}
+              onChange={setPaginaAnual}
+            />
           </div>
         </div>
       )}
