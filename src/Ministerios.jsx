@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './supabaseClient'
 import { HandHeart, Plus, Pencil, Trash2, X, Search, Users, UserPlus, Check } from 'lucide-react'
+import Paginacion from './Paginacion'
+
+const POR_PAGINA = 10
 
 const normalizar = (txt = '') =>
   String(txt)
@@ -18,6 +21,7 @@ export default function Ministerios({ user }) {
   const [loading, setLoading] = useState(true)
   const [busqueda, setBusqueda] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
+  const [pagina, setPagina] = useState(1)
 
   // Modal CRUD de Ministerio
   const [modalAbierto, setModalAbierto] = useState(false)
@@ -76,6 +80,7 @@ export default function Ministerios({ user }) {
   }, [esSuperAdmin])
 
   useEffect(() => {
+    setPagina(1)
     const timer = setTimeout(cargarMinisterios, 300)
     return () => clearTimeout(timer)
   }, [busqueda])
@@ -246,6 +251,12 @@ export default function Ministerios({ user }) {
   })
   const miembroSeleccionado = opcionesMiembros.find((m) => m.id === nuevoMiembroId)
 
+  const totalPaginas = Math.ceil(ministerios.length / POR_PAGINA)
+  const ministeriosPaginados = ministerios.slice(
+    (pagina - 1) * POR_PAGINA,
+    pagina * POR_PAGINA
+  )
+
   return (
     <div>
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
@@ -291,63 +302,73 @@ export default function Ministerios({ user }) {
         ) : ministerios.length === 0 ? (
           <div className="p-8 text-center text-slate-500 text-sm">Aún no hay ministerios registrados.</div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  <th className="py-3 px-4">Ministerio</th>
-                  <th className="py-3 px-4">Descripción</th>
-                  {esSuperAdmin && <th className="py-3 px-4">Iglesia</th>}
-                  <th className="py-3 px-4">Estado</th>
-                  <th className="py-3 px-4 text-right">Acciones</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
-                {ministerios.map((min) => (
-                  <tr key={min.id} className="hover:bg-slate-50 transition">
-                    <td className="py-3 px-4 font-medium text-slate-800">{min.nombre}</td>
-                    <td className="py-3 px-4 text-slate-600">{min.descripcion || '-'}</td>
-                    {esSuperAdmin && (
-                      <td className="py-3 px-4 text-slate-600">{min.iglesias?.nombre || '-'}</td>
-                    )}
-                    <td className="py-3 px-4">
-                      <span
-                        className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                          min.activo ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {min.activo ? 'Activo' : 'Inactivo'}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          onClick={() => abrirEquipo(min)}
-                          title="Gestionar equipo"
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition mr-1"
-                        >
-                          <Users size={15} />
-                          Equipo
-                        </button>
-                        <button
-                          onClick={() => abrirEditar(min)}
-                          className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition"
-                        >
-                          <Pencil size={16} />
-                        </button>
-                        <button
-                          onClick={() => eliminarMinisterio(min.id, min.nombre)}
-                          className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </td>
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    <th className="py-3 px-4">Ministerio</th>
+                    <th className="py-3 px-4">Descripción</th>
+                    {esSuperAdmin && <th className="py-3 px-4">Iglesia</th>}
+                    <th className="py-3 px-4">Estado</th>
+                    <th className="py-3 px-4 text-right">Acciones</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {ministeriosPaginados.map((min) => (
+                    <tr key={min.id} className="hover:bg-slate-50 transition">
+                      <td className="py-3 px-4 font-medium text-slate-800">{min.nombre}</td>
+                      <td className="py-3 px-4 text-slate-600">{min.descripcion || '-'}</td>
+                      {esSuperAdmin && (
+                        <td className="py-3 px-4 text-slate-600">{min.iglesias?.nombre || '-'}</td>
+                      )}
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                            min.activo ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {min.activo ? 'Activo' : 'Inactivo'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            onClick={() => abrirEquipo(min)}
+                            title="Gestionar equipo"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition mr-1"
+                          >
+                            <Users size={15} />
+                            Equipo
+                          </button>
+                          <button
+                            onClick={() => abrirEditar(min)}
+                            className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition"
+                          >
+                            <Pencil size={16} />
+                          </button>
+                          <button
+                            onClick={() => eliminarMinisterio(min.id, min.nombre)}
+                            className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <Paginacion
+              pagina={pagina}
+              totalPaginas={totalPaginas}
+              totalItems={ministerios.length}
+              porPagina={POR_PAGINA}
+              onChange={setPagina}
+            />
+          </>
         )}
       </div>
 
