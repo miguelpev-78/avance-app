@@ -59,6 +59,7 @@ export default function App() {
   const rol = user?.app_metadata?.rol || 'maestro'
   const esSuperAdmin = rol === 'super_admin'
   const esAdminIglesia = rol === 'admin' || rol === 'admin_iglesia'
+  const esAdmin = esSuperAdmin || esAdminIglesia
   const etiquetaRol = esSuperAdmin
     ? 'Super Admin'
     : esAdminIglesia
@@ -133,25 +134,24 @@ export default function App() {
             </button>
           )}
 
-          <button onClick={() => irA('miembros')} className={navItemClass('miembros')}>
-            <Users size={18} />
-            Miembros
-          </button>
+          {esAdmin && (
+            <>
+              <button onClick={() => irA('miembros')} className={navItemClass('miembros')}>
+                <Users size={18} />
+                Miembros
+              </button>
 
-          <button onClick={() => irA('clases')} className={navItemClass('clases')}>
-            <BookOpen size={18} />
-            Clases
-          </button>
+              <button onClick={() => irA('clases')} className={navItemClass('clases')}>
+                <BookOpen size={18} />
+                Clases
+              </button>
 
-          <button onClick={() => irA('ministerios')} className={navItemClass('ministerios')}>
-            <HandHeart size={18} />
-            Ministerios
-          </button>
-
-          <button onClick={() => irA('asistencia')} className={navItemClass('asistencia')}>
-            <CalendarCheck size={18} />
-            Asistencia
-          </button>
+              <button onClick={() => irA('ministerios')} className={navItemClass('ministerios')}>
+                <HandHeart size={18} />
+                Ministerios
+              </button>
+            </>
+          )}
         </nav>
 
         <div className="p-4 border-t border-slate-800">
@@ -194,9 +194,9 @@ export default function App() {
         )}
 
         {activeTab === 'iglesias' && esSuperAdmin && <Iglesias />}
-        {activeTab === 'miembros' && <Miembros user={user} />}
-        {activeTab === 'clases' && <Clases user={user} />}
-        {activeTab === 'ministerios' && <Ministerios user={user} />}
+        {activeTab === 'miembros' && esAdmin && <Miembros user={user} />}
+        {activeTab === 'clases' && esAdmin && <Clases user={user} />}
+        {activeTab === 'ministerios' && esAdmin && <Ministerios user={user} />}
         {activeTab === 'asistencia' && (
           <Asistencia
             iglesiaId={iglesiaId}
