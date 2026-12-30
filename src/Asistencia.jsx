@@ -86,16 +86,17 @@ export default function Asistencia({
   userRol = "admin",
   userId = null,
 }) {
-  const [tab, setTab] = useState("cultos"); // 'cultos' | 'lista' | 'anual'
+  // Permiso para editar / eliminar registros y ver pestañas de administración
+  const puedeEditar = ["admin", "admin_iglesia", "super_admin"].includes(
+    String(userRol).toLowerCase()
+  );
+
+  // El maestro inicia directamente en 'lista' (Clases y Reuniones)
+  const [tab, setTab] = useState(puedeEditar ? "cultos" : "lista"); // 'cultos' | 'lista' | 'anual'
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [okMsg, setOkMsg] = useState("");
-
-  // Permiso para editar / eliminar registros
-  const puedeEditar = ["admin", "admin_iglesia", "super_admin"].includes(
-    String(userRol).toLowerCase()
-  );
 
   // Datos generales por iglesia
   const [iglesiaActivaId, setIglesiaActivaId] = useState(iglesiaId || "");
@@ -124,6 +125,13 @@ export default function Asistencia({
 
   // Form Informe Anual
   const [anualForm, setAnualForm] = useState(ANUAL_INICIAL());
+
+  // Asegura que un maestro no pueda quedarse en otra pestaña si cambia el rol
+  useEffect(() => {
+    if (!puedeEditar && tab !== "lista") {
+      setTab("lista");
+    }
+  }, [puedeEditar, tab]);
 
   const flashMsg = (msg) => {
     setOkMsg(msg);
@@ -582,7 +590,9 @@ export default function Asistencia({
             Asistencia
           </h1>
           <p className="text-sm text-slate-500">
-            Cultos, clases, reuniones y datos para informe anual.
+            {puedeEditar
+              ? "Cultos, clases, reuniones y datos para informe anual."
+              : "Pasar lista de asistencia para clases y reuniones."}
           </p>
         </div>
 
@@ -619,17 +629,20 @@ export default function Asistencia({
 
       {/* Pestañas */}
       <div className="flex gap-2 border-b border-slate-200 overflow-x-auto">
-        <button
-          onClick={() => setTab("cultos")}
-          className={`px-4 py-2.5 text-sm font-medium border-b-2 whitespace-nowrap flex items-center gap-2 transition ${
-            tab === "cultos"
-              ? "border-indigo-600 text-indigo-600"
-              : "border-transparent text-slate-500 hover:text-slate-700"
-          }`}
-        >
-          <Calendar className="w-4 h-4" />
-          Cultos / Especiales
-        </button>
+        {puedeEditar && (
+          <button
+            onClick={() => setTab("cultos")}
+            className={`px-4 py-2.5 text-sm font-medium border-b-2 whitespace-nowrap flex items-center gap-2 transition ${
+              tab === "cultos"
+                ? "border-indigo-600 text-indigo-600"
+                : "border-transparent text-slate-500 hover:text-slate-700"
+            }`}
+          >
+            <Calendar className="w-4 h-4" />
+            Cultos / Especiales
+          </button>
+        )}
+
         <button
           onClick={() => setTab("lista")}
           className={`px-4 py-2.5 text-sm font-medium border-b-2 whitespace-nowrap flex items-center gap-2 transition ${
@@ -641,21 +654,24 @@ export default function Asistencia({
           <Users className="w-4 h-4" />
           Clases y Reuniones
         </button>
-        <button
-          onClick={() => setTab("anual")}
-          className={`px-4 py-2.5 text-sm font-medium border-b-2 whitespace-nowrap flex items-center gap-2 transition ${
-            tab === "anual"
-              ? "border-indigo-600 text-indigo-600"
-              : "border-transparent text-slate-500 hover:text-slate-700"
-          }`}
-        >
-          <FileBarChart2 className="w-4 h-4" />
-          Informe Anual
-        </button>
+
+        {puedeEditar && (
+          <button
+            onClick={() => setTab("anual")}
+            className={`px-4 py-2.5 text-sm font-medium border-b-2 whitespace-nowrap flex items-center gap-2 transition ${
+              tab === "anual"
+                ? "border-indigo-600 text-indigo-600"
+                : "border-transparent text-slate-500 hover:text-slate-700"
+            }`}
+          >
+            <FileBarChart2 className="w-4 h-4" />
+            Informe Anual
+          </button>
+        )}
       </div>
 
-      {/* TAB 1: CULTOS / ESPECIALES */}
-      {tab === "cultos" && (
+      {/* TAB 1: CULTOS / ESPECIALES (Solo Admins) */}
+      {puedeEditar && tab === "cultos" && (
         <div className="space-y-6">
           <form
             onSubmit={guardarCulto}
@@ -914,7 +930,7 @@ export default function Asistencia({
         </div>
       )}
 
-      {/* TAB 2: CLASES Y REUNIONES */}
+      {/* TAB 2: CLASES Y REUNIONES (Admins y Maestros) */}
       {tab === "lista" && (
         <div className="space-y-6">
           <form
@@ -1208,8 +1224,8 @@ export default function Asistencia({
         </div>
       )}
 
-      {/* TAB 3: INFORME ANUAL */}
-      {tab === "anual" && (
+      {/* TAB 3: INFORME ANUAL (Solo Admins) */}
+      {puedeEditar && tab === "anual" && (
         <div className="space-y-6">
           <form
             onSubmit={guardarAnual}
