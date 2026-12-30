@@ -206,7 +206,7 @@ export default function App() {
         )}
 
         {activeTab === 'iglesias' && esSuperAdmin && <Iglesias />}
-        {vista === 'usuarios' && esAdmin && <Usuarios user={user} />}
+        {activeTab === 'usuarios' && esAdmin && <Usuarios user={user} />}
         {activeTab === 'miembros' && esAdmin && <Miembros user={user} />}
         {activeTab === 'clases' && esAdmin && <Clases user={user} />}
         {activeTab === 'ministerios' && esAdmin && <Ministerios user={user} />}
