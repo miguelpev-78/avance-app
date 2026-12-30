@@ -7,6 +7,7 @@ import Clases from './Clases'
 import Ministerios from './Ministerios'
 import Asistencia from './Asistencia'
 import Usuarios from './Usuarios'
+import FuenteDeLuz from './FuenteDeLuz'
 import {
   LayoutDashboard,
   Church,
@@ -18,6 +19,7 @@ import {
   Menu,
   X,
   ShieldCheck,
+  Flame,
 } from 'lucide-react'
 
 export default function App() {
@@ -196,6 +198,13 @@ export default function App() {
             </button>
           )}
 
+          {puedeVer('fuente_luz') && (
+            <button onClick={() => irA('fuente_luz')} className={navItemClass('fuente_luz')}>
+              <Flame size={18} />
+              Fuente de Luz
+            </button>
+          )}
+
           {puedeVer('asistencia') && (
             <button onClick={() => irA('asistencia')} className={navItemClass('asistencia')}>
               <CalendarCheck size={18} />
@@ -266,6 +275,9 @@ export default function App() {
         )}
         {activeTab === 'ministerios' && puedeVer('ministerios') && (
           <Ministerios user={user} soloLectura={esCliente} />
+        )}
+        {activeTab === 'fuente_luz' && puedeVer('fuente_luz') && (
+          <FuenteDeLuz user={user} soloLectura={esCliente} />
         )}
         {activeTab === 'asistencia' && puedeVer('asistencia') && (
           <Asistencia
