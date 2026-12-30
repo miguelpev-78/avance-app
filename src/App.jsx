@@ -17,7 +17,7 @@ import {
   LogOut,
   Menu,
   X,
-  ShieldCheck,
+  ShieldCheck
 } from 'lucide-react'
 
 export default function App() {
