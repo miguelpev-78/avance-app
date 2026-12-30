@@ -44,7 +44,14 @@ export default function App() {
   }, [])
 
   const cerrarSesion = async () => {
-    await supabase.auth.signOut()
+    try {
+      await supabase.auth.signOut({ scope: 'local' })
+    } catch {
+      // Ignorar si el token ya no existe en el servidor
+    } finally {
+      setSession(null)
+      setActiveTab('dashboard')
+    }
   }
 
   if (loading) {
