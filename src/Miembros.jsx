@@ -1,89 +1,40 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { supabase } from './supabaseClient'
-import {
-  Users,
-  Plus,
-  Search,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  X,
-  RotateCcw,
-} from 'lucide-react'
+import { validarEmail, validarTelefono, limpiarTelefonoInput } from './validaciones'
+import { Users, Plus, Pencil, Trash2, X, Search, CheckCircle2 } from 'lucide-react'
+import Paginacion from './Paginacion'
 
-const FORM_INICIAL = {
-  nombre_completo: '',
-  telefono: '',
-  email: '',
-  iglesia_id: '',
-  activo: true,
-}
+const POR_PAGINA = 10
 
-const TAMANO_PAGINA = 10
-
-export default function Miembros({
-  iglesiaId: iglesiaIdUsuario,
-  rol,
-  soloLectura = false,
-}) {
+export default function Miembros({ user }) {
+  const rol = user?.app_metadata?.rol || 'admin'
   const esSuperAdmin = rol === 'super_admin'
+  const miIglesiaId = user?.app_metadata?.iglesia_id || null
 
   const [miembros, setMiembros] = useState([])
   const [iglesias, setIglesias] = useState([])
+  const [clases, setClases] = useState([])
   const [loading, setLoading] = useState(true)
-  const [errorMsg, setErrorMsg] = useState('')
-
-  // Filtros de tabla
   const [busqueda, setBusqueda] = useState('')
-  const [filtroEstado, setFiltroEstado] = useState('todos') // 'todos' | 'activos' | 'inactivos'
-  const [iglesiaFiltro, setIglesiaFiltro] = useState(
-    esSuperAdmin ? '' : iglesiaIdUsuario || ''
-  )
+  const [errorMsg, setErrorMsg] = useState('')
+  const [pagina, setPagina] = useState(1)
 
-  // Paginación
-  const [paginaActual, setPaginaActual] = useState(1)
-
-  // Combobox de iglesia para filtro de tabla (super_admin)
-  const [busquedaIglesiaFiltro, setBusquedaIglesiaFiltro] = useState('')
-  const [dropdownFiltroAbierto, setDropdownFiltroAbierto] = useState(false)
-  const filtroIglesiaRef = useRef(null)
-
-  // Modal nuevo miembro
   const [modalAbierto, setModalAbierto] = useState(false)
-  const [form, setForm] = useState(FORM_INICIAL)
+  const [editandoId, setEditandoId] = useState(null)
   const [guardando, setGuardando] = useState(false)
+  const [form, setForm] = useState({
+    nombre_completo: '',
+    genero: '',
+    fecha_nacimiento: '',
+    telefono: '',
+    email: '',
+    activo: true,
+    iglesia_id: esSuperAdmin ? '' : miIglesiaId || '',
+    clase_id: '',
+  })
 
-  // Combobox buscable de iglesia dentro del modal
-  const [busquedaIglesiaModal, setBusquedaIglesiaModal] = useState('')
-  const [dropdownModalAbierto, setDropdownModalAbierto] = useState(false)
-  const modalIglesiaRef = useRef(null)
-
-  useEffect(() => {
-    if (!esSuperAdmin) {
-      setIglesiaFiltro(iglesiaIdUsuario || '')
-    }
-  }, [esSuperAdmin, iglesiaIdUsuario])
-
-  useEffect(() => {
-    const onClickFuera = (e) => {
-      if (
-        filtroIglesiaRef.current &&
-        !filtroIglesiaRef.current.contains(e.target)
-      ) {
-        setDropdownFiltroAbierto(false)
-      }
-      if (
-        modalIglesiaRef.current &&
-        !modalIglesiaRef.current.contains(e.target)
-      ) {
-        setDropdownModalAbierto(false)
-      }
-    }
-    document.addEventListener('mousedown', onClickFuera)
-    return () => document.removeEventListener('mousedown', onClickFuera)
-  }, [])
-
-  const cargarCatalogos = async () => {
+  const cargarIglesias = async () => {
+    if (!esSuperAdmin) return
     const { data } = await supabase
       .from('iglesias')
       .select('id, nombre')
@@ -91,27 +42,36 @@ export default function Miembros({
     setIglesias(data || [])
   }
 
+  const cargarClases = async (iglesiaIdFiltro) => {
+    if (!iglesiaIdFiltro) {
+      setClases([])
+      return
+    }
+    const { data } = await supabase
+      .from('clases')
+      .select('id, nombre, edad_min, edad_max')
+      .eq('iglesia_id', iglesiaIdFiltro)
+      .eq('activo', true)
+      .order('edad_min', { ascending: true, nullsFirst: false })
+      .order('nombre', { ascending: true })
+    setClases(data || [])
+  }
+
   const cargarMiembros = async () => {
     setLoading(true)
     setErrorMsg('')
-
     let query = supabase
       .from('miembros')
-      .select(
-        'id, iglesia_id, nombre_completo, telefono, email, activo, iglesia:iglesias!miembros_iglesia_id_fkey(id, nombre)'
-      )
+      .select('*, iglesias!miembros_iglesia_id_fkey(id, nombre), clases(id, nombre), ministerio_miembros(ministerios(nombre))')
       .order('nombre_completo', { ascending: true })
 
-    if (!esSuperAdmin && iglesiaIdUsuario) {
-      query = query.eq('iglesia_id', iglesiaIdUsuario)
-    } else if (esSuperAdmin && iglesiaFiltro) {
-      query = query.eq('iglesia_id', iglesiaFiltro)
+    if (busqueda.trim() !== '') {
+      query = query.ilike('nombre_completo', `%${busqueda.trim()}%`)
     }
 
     const { data, error } = await query
     if (error) {
       setErrorMsg('Error al cargar miembros: ' + error.message)
-      setMiembros([])
     } else {
       setMiembros(data || [])
     }
@@ -119,619 +79,413 @@ export default function Miembros({
   }
 
   useEffect(() => {
-    cargarCatalogos()
-  }, [])
+    cargarIglesias()
+  }, [esSuperAdmin])
 
   useEffect(() => {
-    setPaginaActual(1)
-    cargarMiembros()
-  }, [esSuperAdmin, iglesiaFiltro, iglesiaIdUsuario])
+    setPagina(1)
+    const timer = setTimeout(cargarMiembros, 300)
+    return () => clearTimeout(timer)
+  }, [busqueda])
 
-  const mapaIglesias = useMemo(
-    () => new Map(iglesias.map((ig) => [ig.id, ig])),
-    [iglesias]
-  )
-
-  const iglesiaFiltroObj = useMemo(
-    () => mapaIglesias.get(iglesiaFiltro) || null,
-    [mapaIglesias, iglesiaFiltro]
-  )
-
-  const iglesiaModalObj = useMemo(
-    () => mapaIglesias.get(form.iglesia_id) || null,
-    [mapaIglesias, form.iglesia_id]
-  )
-
-  const iglesiasFiltroLista = useMemo(() => {
-    const q = busquedaIglesiaFiltro.trim().toLowerCase()
-    if (!q) return iglesias
-    return iglesias.filter((ig) =>
-      (ig.nombre || '').toLowerCase().includes(q)
-    )
-  }, [iglesias, busquedaIglesiaFiltro])
-
-  const iglesiasModalLista = useMemo(() => {
-    const q = busquedaIglesiaModal.trim().toLowerCase()
-    if (!q) return iglesias
-    return iglesias.filter((ig) =>
-      (ig.nombre || '').toLowerCase().includes(q)
-    )
-  }, [iglesias, busquedaIglesiaModal])
-
-  const miembrosFiltrados = useMemo(() => {
-    const q = busqueda.trim().toLowerCase()
-    return miembros.filter((m) => {
-      if (filtroEstado === 'activos' && m.activo === false) return false
-      if (filtroEstado === 'inactivos' && m.activo !== false) return false
-      if (!q) return true
-      const nombreIglesia =
-        m.iglesia?.nombre || mapaIglesias.get(m.iglesia_id)?.nombre || ''
-      return [m.nombre_completo, m.telefono, m.email, nombreIglesia]
-        .filter(Boolean)
-        .some((v) => String(v).toLowerCase().includes(q))
-    })
-  }, [miembros, busqueda, filtroEstado, mapaIglesias])
-
-  const totalPaginas = Math.max(
-    1,
-    Math.ceil(miembrosFiltrados.length / TAMANO_PAGINA)
-  )
-
+  // Recarga las clases disponibles cuando cambia la iglesia seleccionada en el formulario
   useEffect(() => {
-    if (paginaActual > totalPaginas) {
-      setPaginaActual(totalPaginas)
-    }
-  }, [paginaActual, totalPaginas])
-
-  const miembrosPaginados = useMemo(() => {
-    const inicio = (paginaActual - 1) * TAMANO_PAGINA
-    return miembrosFiltrados.slice(inicio, inicio + TAMANO_PAGINA)
-  }, [miembrosFiltrados, paginaActual])
-
-  const paginasVisibles = useMemo(() => {
-    if (totalPaginas <= 7) {
-      return Array.from({ length: totalPaginas }, (_, i) => i + 1)
-    }
-    const paginas = new Set([
-      1,
-      totalPaginas,
-      paginaActual - 1,
-      paginaActual,
-      paginaActual + 1,
-    ])
-    return Array.from(paginas)
-      .filter((p) => p >= 1 && p <= totalPaginas)
-      .sort((a, b) => a - b)
-  }, [totalPaginas, paginaActual])
+    if (!modalAbierto) return
+    const idIglesia = esSuperAdmin ? form.iglesia_id : (miIglesiaId || form.iglesia_id)
+    cargarClases(idIglesia)
+  }, [form.iglesia_id, modalAbierto, esSuperAdmin, miIglesiaId])
 
   const abrirNuevo = () => {
     setErrorMsg('')
-    const iglesiaDefecto = esSuperAdmin
-      ? iglesiaFiltro || ''
-      : iglesiaIdUsuario || ''
-    const igObj = mapaIglesias.get(iglesiaDefecto)
+    setEditandoId(null)
     setForm({
-      ...FORM_INICIAL,
-      iglesia_id: iglesiaDefecto,
+      nombre_completo: '',
+      genero: '',
+      fecha_nacimiento: '',
+      telefono: '',
+      email: '',
+      activo: true,
+      iglesia_id: esSuperAdmin ? (iglesias[0]?.id || '') : miIglesiaId || '',
+      clase_id: '',
     })
-    setBusquedaIglesiaModal(igObj?.nombre || '')
-    setDropdownModalAbierto(false)
     setModalAbierto(true)
+  }
+
+  const abrirEditar = (m) => {
+    setErrorMsg('')
+    setEditandoId(m.id)
+    setForm({
+      nombre_completo: m.nombre_completo || '',
+      genero: m.genero || '',
+      fecha_nacimiento: m.fecha_nacimiento || '',
+      telefono: m.telefono || '',
+      email: m.email || '',
+      activo: m.activo ?? true,
+      iglesia_id: m.iglesia_id || '',
+      clase_id: m.clase_id || '',
+    })
+    setModalAbierto(true)
+  }
+
+  const cerrarModal = () => {
+    setModalAbierto(false)
+    setErrorMsg('')
   }
 
   const guardarMiembro = async (e) => {
     e.preventDefault()
-    if (!form.nombre_completo.trim()) {
-      setErrorMsg('El nombre completo es obligatorio.')
+    setErrorMsg('')
+
+    const checkCorreo = validarEmail(form.email)
+    if (!checkCorreo.valido) {
+      setErrorMsg(checkCorreo.mensaje)
       return
     }
-    const iglesiaFinal = esSuperAdmin ? form.iglesia_id : iglesiaIdUsuario
+    const checkTel = validarTelefono(form.telefono)
+    if (!checkTel.valido) {
+      setErrorMsg(checkTel.mensaje)
+      return
+    }
+
+    const iglesiaFinal = esSuperAdmin ? form.iglesia_id : (miIglesiaId || form.iglesia_id)
     if (!iglesiaFinal) {
-      setErrorMsg('Selecciona una iglesia.')
+      setErrorMsg('Debes seleccionar una iglesia.')
       return
     }
 
     setGuardando(true)
-    setErrorMsg('')
+    const payload = {
+      nombre_completo: form.nombre_completo.trim(),
+      genero: form.genero || null,
+      fecha_nacimiento: form.fecha_nacimiento || null,
+      telefono: form.telefono.trim() || null,
+      email: form.email.trim() || null,
+      activo: form.activo,
+      iglesia_id: iglesiaFinal,
+      clase_id: form.clase_id || null,
+    }
 
-    const { error } = await supabase.from('miembros').insert([
-      {
-        nombre_completo: form.nombre_completo.trim(),
-        telefono: form.telefono.trim() || null,
-        email: form.email.trim() || null,
-        iglesia_id: iglesiaFinal,
-        activo: Boolean(form.activo),
-      },
-    ])
+    let error
+    if (editandoId) {
+      const res = await supabase.from('miembros').update(payload).eq('id', editandoId)
+      error = res.error
+    } else {
+      const res = await supabase.from('miembros').insert([payload])
+      error = res.error
+    }
 
     setGuardando(false)
     if (error) {
-      setErrorMsg('Error al guardar miembro: ' + error.message)
-      return
-    }
-
-    setModalAbierto(false)
-    await cargarMiembros()
-  }
-
-  const limpiarFiltros = () => {
-    setBusqueda('')
-    setFiltroEstado('todos')
-    setPaginaActual(1)
-    if (esSuperAdmin) {
-      setIglesiaFiltro('')
-      setBusquedaIglesiaFiltro('')
+      setErrorMsg('Error al guardar: ' + error.message)
+    } else {
+      setModalAbierto(false)
+      cargarMiembros()
     }
   }
 
-  const hayFiltros =
-    busqueda.trim() !== '' ||
-    filtroEstado !== 'todos' ||
-    (esSuperAdmin && iglesiaFiltro !== '')
+  const eliminarMiembro = async (id, nombre) => {
+    if (!window.confirm(`¿Seguro que deseas eliminar a "${nombre}"?`)) return
+    const { error } = await supabase.from('miembros').delete().eq('id', id)
+    if (error) {
+      setErrorMsg('Error al eliminar: ' + error.message)
+    } else {
+      cargarMiembros()
+    }
+  }
+
+  const totalPaginas = Math.ceil(miembros.length / POR_PAGINA)
+  const miembrosPaginados = miembros.slice(
+    (pagina - 1) * POR_PAGINA,
+    pagina * POR_PAGINA
+  )
 
   return (
-    <div className="space-y-5">
-      {/* Encabezado */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
         <div>
           <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
             <Users className="text-indigo-600" size={26} />
             Miembros
           </h1>
-          <p className="text-sm text-slate-500">
-            {miembrosFiltrados.length}{' '}
-            {miembrosFiltrados.length === 1 ? 'miembro' : 'miembros'}
+          <p className="text-sm text-slate-500 mt-1">
+            {miembros.length} {miembros.length === 1 ? 'miembro registrado' : 'miembros registrados'}
           </p>
         </div>
 
-        {!soloLectura && (
-          <button
-            type="button"
-            onClick={abrirNuevo}
-            className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2.5 rounded-lg text-sm font-medium"
-          >
-            <Plus size={18} />
-            Nuevo Miembro
-          </button>
-        )}
+        <button
+          onClick={abrirNuevo}
+          className="inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-4 py-2.5 rounded-lg transition shadow-sm"
+        >
+          <Plus size={18} />
+          Nuevo Miembro
+        </button>
       </div>
 
-      {/* Barra de filtros */}
-      <div className="flex flex-wrap items-center gap-2.5">
-        <div className="relative flex-1 min-w-[220px] max-w-sm">
-          <Search
-            size={16}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-          />
-          <input
-            type="text"
-            value={busqueda}
-            onChange={(e) => {
-              setBusqueda(e.target.value)
-              setPaginaActual(1)
-            }}
-            placeholder="Buscar miembro..."
-            className="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-          />
-        </div>
-
-        {/* Filtro por iglesia (solo super_admin) */}
-        {esSuperAdmin && (
-          <div ref={filtroIglesiaRef} className="relative w-64">
-            <div className="flex items-center bg-white border border-slate-200 rounded-lg overflow-hidden focus-within:ring-2 focus-within:ring-indigo-500">
-              <input
-                type="text"
-                value={
-                  dropdownFiltroAbierto
-                    ? busquedaIglesiaFiltro
-                    : iglesiaFiltroObj?.nombre || ''
-                }
-                placeholder="Todas las iglesias..."
-                onFocus={() => {
-                  setBusquedaIglesiaFiltro('')
-                  setDropdownFiltroAbierto(true)
-                }}
-                onChange={(e) => {
-                  setBusquedaIglesiaFiltro(e.target.value)
-                  setDropdownFiltroAbierto(true)
-                }}
-                className="w-full px-3 py-2 text-sm text-slate-800 focus:outline-none"
-              />
-              {iglesiaFiltro && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIglesiaFiltro('')
-                    setBusquedaIglesiaFiltro('')
-                  }}
-                  className="px-2 text-slate-400 hover:text-slate-700"
-                  title="Limpiar iglesia"
-                >
-                  <X size={14} />
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setDropdownFiltroAbierto((prev) => !prev)}
-                className="px-2 py-2 text-slate-500 hover:bg-slate-50 border-l border-slate-200"
-              >
-                <ChevronDown size={15} />
-              </button>
-            </div>
-
-            {dropdownFiltroAbierto && (
-              <div className="absolute left-0 right-0 mt-1 max-h-60 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-lg z-40 py-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIglesiaFiltro('')
-                    setBusquedaIglesiaFiltro('')
-                    setDropdownFiltroAbierto(false)
-                  }}
-                  className={`w-full text-left px-3 py-2 text-sm hover:bg-indigo-50 ${
-                    iglesiaFiltro === ''
-                      ? 'bg-indigo-50 font-semibold text-indigo-700'
-                      : 'text-slate-700'
-                  }`}
-                >
-                  Todas las iglesias
-                </button>
-                {iglesiasFiltroLista.length === 0 ? (
-                  <div className="px-3 py-2 text-xs text-slate-400">
-                    Sin coincidencias
-                  </div>
-                ) : (
-                  iglesiasFiltroLista.map((ig) => (
-                    <button
-                      key={ig.id}
-                      type="button"
-                      onClick={() => {
-                        setIglesiaFiltro(ig.id)
-                        setBusquedaIglesiaFiltro(ig.nombre)
-                        setDropdownFiltroAbierto(false)
-                      }}
-                      className={`w-full text-left px-3 py-2 text-sm hover:bg-indigo-50 ${
-                        iglesiaFiltro === ig.id
-                          ? 'bg-indigo-50 font-semibold text-indigo-700'
-                          : 'text-slate-700'
-                      }`}
-                    >
-                      {ig.nombre}
-                    </button>
-                  ))
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Filtro por estado */}
-        <select
-          value={filtroEstado}
-          onChange={(e) => {
-            setFiltroEstado(e.target.value)
-            setPaginaActual(1)
-          }}
-          className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-        >
-          <option value="todos">Todos los estados</option>
-          <option value="activos">Activos</option>
-          <option value="inactivos">Inactivos</option>
-        </select>
-
-        {hayFiltros && (
-          <button
-            type="button"
-            onClick={limpiarFiltros}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-sm text-slate-600 hover:text-slate-900 bg-white border border-slate-200 rounded-lg"
-          >
-            <RotateCcw size={14} />
-            Limpiar
-          </button>
-        )}
+      <div className="relative mb-5">
+        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+        <input
+          type="text"
+          value={busqueda}
+          onChange={(e) => setBusqueda(e.target.value)}
+          placeholder="Buscar miembro por nombre..."
+          className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm"
+        />
       </div>
 
       {errorMsg && !modalAbierto && (
-        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
+        <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
           {errorMsg}
         </div>
       )}
 
-      {/* Tabla */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase">
-                <th className="py-3 px-4">Nombre</th>
-                {esSuperAdmin && <th className="py-3 px-4">Iglesia</th>}
-                <th className="py-3 px-4">Teléfono</th>
-                <th className="py-3 px-4">Email</th>
-                <th className="py-3 px-4">Estado</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-sm">
-              {loading ? (
-                <tr>
-                  <td
-                    colSpan={esSuperAdmin ? 5 : 4}
-                    className="py-8 text-center text-slate-400"
-                  >
-                    Cargando miembros...
-                  </td>
-                </tr>
-              ) : miembrosPaginados.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={esSuperAdmin ? 5 : 4}
-                    className="py-8 text-center text-slate-400"
-                  >
-                    No se encontraron miembros.
-                  </td>
-                </tr>
-              ) : (
-                miembrosPaginados.map((m) => (
-                  <tr key={m.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-4 font-medium text-slate-800">
-                      {m.nombre_completo}
-                    </td>
-                    {esSuperAdmin && (
-                      <td className="py-3 px-4 text-slate-600">
-                        {m.iglesia?.nombre ||
-                          mapaIglesias.get(m.iglesia_id)?.nombre ||
-                          '—'}
-                      </td>
-                    )}
-                    <td className="py-3 px-4 text-slate-600">
-                      {m.telefono || '—'}
-                    </td>
-                    <td className="py-3 px-4 text-slate-600">
-                      {m.email || '—'}
-                    </td>
-                    <td className="py-3 px-4">
-                      <span
-                        className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                          m.activo !== false
-                            ? 'bg-emerald-100 text-emerald-700'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {m.activo !== false ? 'Activo' : 'Inactivo'}
-                      </span>
-                    </td>
+        {loading ? (
+          <div className="p-8 text-center text-slate-500 text-sm">Cargando miembros...</div>
+        ) : miembros.length === 0 ? (
+          <div className="p-8 text-center text-slate-500 text-sm">Aún no hay miembros registrados.</div>
+        ) : (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    <th className="py-3 px-4">Nombre</th>
+                    <th className="py-3 px-4">Género</th>
+                    <th className="py-3 px-4">Clase</th>
+                    {esSuperAdmin && <th className="py-3 px-4">Iglesia</th>}
+                    <th className="py-3 px-4">Teléfono</th>
+                    <th className="py-3 px-4">Correo</th>
+                    <th className="py-3 px-4">Estado</th>
+                    <th className="py-3 px-4 text-right">Acciones</th>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {miembrosPaginados.map((m) => (
+                    <tr key={m.id} className="hover:bg-slate-50 transition">
+                      <td className="py-3 px-4 font-medium text-slate-800">
+                        <div className="flex items-center gap-1.5">
+                          <span>{m.nombre_completo}</span>
+                          {m.ministerio_miembros && m.ministerio_miembros.length > 0 && (
+                            <span
+                              title={`Sirve en: ${m.ministerio_miembros.map((mm) => mm.ministerios?.nombre).filter(Boolean).join(', ')}`}
+                              className="inline-flex items-center text-emerald-600"
+                            >
+                              <CheckCircle2 size={15} />
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-slate-600">
+                        {m.genero === 'M' ? 'Hombre' : m.genero === 'F' ? 'Mujer' : '-'}
+                      </td>
+                      <td className="py-3 px-4 text-slate-600">
+                        {m.clases?.nombre || <span className="text-slate-400 italic">Sin asignar</span>}
+                      </td>
+                      {esSuperAdmin && (
+                        <td className="py-3 px-4 text-slate-600">{m.iglesias?.nombre || '-'}</td>
+                      )}
+                      <td className="py-3 px-4 text-slate-600">{m.telefono || '-'}</td>
+                      <td className="py-3 px-4 text-slate-600">{m.email || '-'}</td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                            m.activo ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {m.activo ? 'Activo' : 'Inactivo'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            onClick={() => abrirEditar(m)}
+                            className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition"
+                          >
+                            <Pencil size={16} />
+                          </button>
+                          <button
+                            onClick={() => eliminarMiembro(m.id, m.nombre_completo)}
+                            className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
 
-        {/* Paginación estilo captura */}
-        {totalPaginas > 1 && (
-          <div className="px-4 py-3 border-t border-slate-200 bg-white flex items-center justify-end gap-1.5">
-            <button
-              type="button"
-              disabled={paginaActual <= 1}
-              onClick={() => setPaginaActual((p) => Math.max(1, p - 1))}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-sm font-medium text-slate-500 hover:bg-slate-50 disabled:text-slate-300 disabled:pointer-events-none transition"
-            >
-              <ChevronLeft size={15} />
-              Anterior
-            </button>
-
-            {paginasVisibles.map((num, idx) => {
-              const prev = paginasVisibles[idx - 1]
-              const mostrarPuntos = prev && num - prev > 1
-              return (
-                <span key={num} className="inline-flex items-center gap-1.5">
-                  {mostrarPuntos && (
-                    <span className="px-1.5 text-sm text-slate-400">…</span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setPaginaActual(num)}
-                    className={`min-w-[36px] h-9 px-2.5 rounded-lg border text-sm font-medium transition ${
-                      paginaActual === num
-                        ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs'
-                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    {num}
-                  </button>
-                </span>
-              )
-            })}
-
-            <button
-              type="button"
-              disabled={paginaActual >= totalPaginas}
-              onClick={() => setPaginaActual((p) => Math.min(totalPaginas, p + 1))}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:text-slate-300 disabled:pointer-events-none transition"
-            >
-              Siguiente
-              <ChevronRight size={15} />
-            </button>
-          </div>
+            <Paginacion
+              pagina={pagina}
+              totalPaginas={totalPaginas}
+              totalItems={miembros.length}
+              porPagina={POR_PAGINA}
+              onChange={setPagina}
+            />
+          </>
         )}
       </div>
 
-      {/* Modal Nuevo Miembro */}
       {modalAbierto && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <form
-            onSubmit={guardarMiembro}
-            className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-slate-800">Nuevo Miembro</h2>
-              <button
-                type="button"
-                onClick={() => setModalAbierto(false)}
-                className="text-slate-400 hover:text-slate-700 p-1 rounded-lg"
-              >
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
+              <h2 className="text-lg font-bold text-slate-800">
+                {editandoId ? 'Editar Miembro' : 'Nuevo Miembro'}
+              </h2>
+              <button onClick={cerrarModal} className="text-slate-400 hover:text-slate-600">
                 <X size={20} />
               </button>
             </div>
 
-            {errorMsg && (
-              <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
-                {errorMsg}
-              </div>
-            )}
-
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">
-                Nombre completo *
-              </label>
-              <input
-                type="text"
-                required
-                value={form.nombre_completo}
-                onChange={(e) =>
-                  setForm({ ...form, nombre_completo: e.target.value })
-                }
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-            </div>
-
-            {/* Dropdown buscable de iglesia en el modal */}
-            {esSuperAdmin && (
-              <div ref={modalIglesiaRef} className="relative">
-                <label className="block text-sm font-medium text-slate-700 mb-1">
-                  Iglesia *
-                </label>
-                <div className="flex items-center border border-slate-300 rounded-lg overflow-hidden focus-within:ring-2 focus-within:ring-indigo-500">
-                  <Search size={15} className="ml-3 text-slate-400 shrink-0" />
-                  <input
-                    type="text"
-                    value={
-                      dropdownModalAbierto
-                        ? busquedaIglesiaModal
-                        : iglesiaModalObj?.nombre || busquedaIglesiaModal
-                    }
-                    placeholder="Buscar y seleccionar iglesia..."
-                    onFocus={() => {
-                      setBusquedaIglesiaModal('')
-                      setDropdownModalAbierto(true)
-                    }}
-                    onChange={(e) => {
-                      setBusquedaIglesiaModal(e.target.value)
-                      setDropdownModalAbierto(true)
-                    }}
-                    className="w-full px-2.5 py-2 text-sm text-slate-800 focus:outline-none"
-                  />
-                  {form.iglesia_id && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setForm((prev) => ({ ...prev, iglesia_id: '' }))
-                        setBusquedaIglesiaModal('')
-                      }}
-                      className="px-2 text-slate-400 hover:text-slate-700"
-                      title="Limpiar iglesia"
-                    >
-                      <X size={14} />
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setDropdownModalAbierto((prev) => !prev)}
-                    className="px-2.5 py-2 text-slate-500 hover:bg-slate-50 border-l border-slate-200"
-                  >
-                    <ChevronDown size={15} />
-                  </button>
+            <form onSubmit={guardarMiembro} className="p-6 space-y-4">
+              {errorMsg && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
+                  {errorMsg}
                 </div>
+              )}
 
-                {dropdownModalAbierto && (
-                  <div className="absolute left-0 right-0 mt-1 max-h-52 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-lg z-50 py-1">
-                    {iglesiasModalLista.length === 0 ? (
-                      <div className="px-3 py-2 text-xs text-slate-400">
-                        Sin coincidencias
-                      </div>
-                    ) : (
-                      iglesiasModalLista.map((ig) => (
-                        <button
-                          key={ig.id}
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => {
-                            setForm((prev) => ({ ...prev, iglesia_id: ig.id }))
-                            setBusquedaIglesiaModal(ig.nombre)
-                            setDropdownModalAbierto(false)
-                          }}
-                          className={`w-full text-left px-3 py-2 text-sm hover:bg-indigo-50 ${
-                            form.iglesia_id === ig.id
-                              ? 'bg-indigo-50 font-semibold text-indigo-700'
-                              : 'text-slate-700'
-                          }`}
-                        >
-                          {ig.nombre}
-                        </button>
-                      ))
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">
-                  Teléfono
+                  Nombre completo *
                 </label>
                 <input
                   type="text"
-                  value={form.telefono}
-                  onChange={(e) => setForm({ ...form, telefono: e.target.value })}
+                  required
+                  value={form.nombre_completo}
+                  onChange={(e) => setForm({ ...form, nombre_completo: e.target.value })}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  placeholder="Ej. Juan Pérez"
                 />
               </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Género</label>
+                  <select
+                    value={form.genero}
+                    onChange={(e) => setForm({ ...form, genero: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option value="">Sin especificar</option>
+                    <option value="M">Hombre</option>
+                    <option value="F">Mujer</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    Fecha de nacimiento
+                  </label>
+                  <input
+                    type="date"
+                    value={form.fecha_nacimiento}
+                    onChange={(e) => setForm({ ...form, fecha_nacimiento: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+              </div>
+
+              {esSuperAdmin && (
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    Iglesia *
+                  </label>
+                  <select
+                    required
+                    value={form.iglesia_id}
+                    onChange={(e) =>
+                      setForm({ ...form, iglesia_id: e.target.value, clase_id: '' })
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option value="">Selecciona una iglesia...</option>
+                    {iglesias.map((ig) => (
+                      <option key={ig.id} value={ig.id}>
+                        {ig.nombre}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Clase</label>
+                <select
+                  value={form.clase_id}
+                  onChange={(e) => setForm({ ...form, clase_id: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option value="">Sin asignar</option>
+                  {clases.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.nombre}
+                      {c.edad_min !== null || c.edad_max !== null
+                        ? ` (${c.edad_min ?? 0}-${c.edad_max ?? '+'} años)`
+                        : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Teléfono</label>
+                  <input
+                    type="text"
+                    value={form.telefono}
+                    onChange={(e) =>
+                      setForm({ ...form, telefono: limpiarTelefonoInput(e.target.value) })
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    placeholder="Ej. 8888-8888"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Estado</label>
+                  <select
+                    value={form.activo ? 'true' : 'false'}
+                    onChange={(e) => setForm({ ...form, activo: e.target.value === 'true' })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option value="true">Activo</option>
+                    <option value="false">Inactivo</option>
+                  </select>
+                </div>
+              </div>
+
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">
-                  Email
+                  Correo electrónico
                 </label>
                 <input
                   type="email"
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  placeholder="ejemplo@correo.com"
                 />
               </div>
-            </div>
 
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">
-                Estado
-              </label>
-              <select
-                value={form.activo ? 'true' : 'false'}
-                onChange={(e) =>
-                  setForm({ ...form, activo: e.target.value === 'true' })
-                }
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
-              >
-                <option value="true">Activo</option>
-                <option value="false">Inactivo</option>
-              </select>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setModalAbierto(false)}
-                className="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-lg"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={guardando}
-                className="px-4 py-2 text-sm font-medium bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg disabled:opacity-50"
-              >
-                {guardando ? 'Guardando...' : 'Guardar'}
-              </button>
-            </div>
-          </form>
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={cerrarModal}
+                  className="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={guardando}
+                  className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg disabled:opacity-50"
+                >
+                  {guardando ? 'Guardando...' : editandoId ? 'Actualizar' : 'Guardar'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>
