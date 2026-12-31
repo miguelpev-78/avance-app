@@ -61,16 +61,46 @@ export default function Clases({ user }) {
       setMaestros([])
       return
     }
-    const { data, error } = await supabase.rpc('obtener_maestros_iglesia', {
-      p_iglesia_id: idIglesia,
-    })
-    if (!error) {
-      setMaestros((prev) => {
-        const mapa = new Map(prev.map((m) => [m.id, m]))
-        for (const m of data || []) mapa.set(m.id, m)
-        return Array.from(mapa.values())
-      })
+
+    const [{ data, error }, { data: miembrosData }] = await Promise.all([
+      supabase.rpc('obtener_maestros_iglesia', { p_iglesia_id: idIglesia }),
+      supabase
+        .from('miembros')
+        .select('nombre_completo, email, correo')
+        .eq('iglesia_id', idIglesia),
+    ])
+
+    if (error) return
+
+    const nombrePorCorreo = new Map()
+    for (const mb of miembrosData || []) {
+      const correo = String(mb.email || mb.correo || '')
+        .trim()
+        .toLowerCase()
+      if (correo && mb.nombre_completo) {
+        nombrePorCorreo.set(correo, mb.nombre_completo)
+      }
     }
+
+    const enriquecidos = (data || []).map((m) => {
+      const correo = String(m.email || '').trim().toLowerCase()
+      return {
+        ...m,
+        iglesia_id: m.iglesia_id || idIglesia,
+        nombre_completo:
+          m.nombre_completo ||
+          m.full_name ||
+          m.nombre ||
+          nombrePorCorreo.get(correo) ||
+          '',
+      }
+    })
+
+    setMaestros((prev) => {
+      const mapa = new Map(prev.map((m) => [m.id, m]))
+      for (const m of enriquecidos) mapa.set(m.id, m)
+      return Array.from(mapa.values())
+    })
   }
 
   const cargarDesgloseClases = async (listaClases) => {
