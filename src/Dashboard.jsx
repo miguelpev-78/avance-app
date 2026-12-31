@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import * as XLSX from 'xlsx'
 import { supabase } from './supabaseClient'
 import {
   Calendar,
@@ -393,11 +392,42 @@ export default function Dashboard({
       [`Total Alumnos Fuente de Luz (${metricas.anioNum})`, metricas.alumnosUnicos],
     ]
 
-    const ws = XLSX.utils.aoa_to_sheet(filas)
-    ws['!cols'] = [{ wch: 44 }, { wch: 16 }]
-    const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, ws, 'Dashboard')
-    XLSX.writeFile(wb, `dashboard_appavance_${metricas.anioNum}.xlsx`)
+    const escaparXml = (valor) =>
+      String(valor ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+
+    const filasXml = filas
+      .map(
+        (fila) =>
+          `<Row>${fila
+            .map((celda) => {
+              const esNumero = typeof celda === 'number' && !Number.isNaN(celda)
+              const tipo = esNumero ? 'Number' : 'String'
+              return `<Cell><Data ss:Type="${tipo}">${escaparXml(celda)}</Data></Cell>`
+            })
+            .join('')}</Row>`
+      )
+      .join('')
+
+    const xml = `<?xml version="1.0"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+ xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+  <Worksheet ss:Name="Dashboard">
+    <Table>${filasXml}</Table>
+  </Worksheet>
+</Workbook>`
+
+    const blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `dashboard_appavance_${metricas.anioNum}.xls`
+    a.click()
+    URL.revokeObjectURL(url)
   }
 
   const verModulo = (tab) => {
