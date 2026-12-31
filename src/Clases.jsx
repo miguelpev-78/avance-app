@@ -62,23 +62,23 @@ export default function Clases({ user }) {
       return
     }
 
-    const [{ data, error }, { data: miembrosData }] = await Promise.all([
+    const [{ data, error }, { data: miembrosData, error: errorMiembros }] = await Promise.all([
       supabase.rpc('obtener_maestros_iglesia', { p_iglesia_id: idIglesia }),
       supabase
         .from('miembros')
-        .select('nombre_completo, email, correo')
+        .select('nombre_completo, email')
         .eq('iglesia_id', idIglesia),
     ])
 
     if (error) return
 
     const nombrePorCorreo = new Map()
-    for (const mb of miembrosData || []) {
-      const correo = String(mb.email || mb.correo || '')
-        .trim()
-        .toLowerCase()
-      if (correo && mb.nombre_completo) {
-        nombrePorCorreo.set(correo, mb.nombre_completo)
+    if (!errorMiembros) {
+      for (const mb of miembrosData || []) {
+        const correo = String(mb.email || '').trim().toLowerCase()
+        if (correo && mb.nombre_completo) {
+          nombrePorCorreo.set(correo, mb.nombre_completo)
+        }
       }
     }
 
