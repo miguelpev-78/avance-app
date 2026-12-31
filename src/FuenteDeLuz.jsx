@@ -54,10 +54,11 @@ export default function FuenteDeLuz({ user, soloLectura = false }) {
   const [cursoSeleccionado, setCursoSeleccionado] = useState(null)
   const [capForm, setCapForm] = useState({ numero: 1, titulo: '', total_versiculos: 1 })
 
-  // Modal: Inscribir miembro
+  // Modal: Inscribir miembros (buscador + selección múltiple)
   const [modalInscribir, setModalInscribir] = useState(false)
+  const [busquedaMiembroModal, setBusquedaMiembroModal] = useState('')
+  const [miembrosSeleccionados, setMiembrosSeleccionados] = useState([])
   const [inscripcionForm, setInscripcionForm] = useState({
-    miembro_id: '',
     curso_id: '',
     fecha_inicio: new Date().toISOString().split('T')[0],
   })
@@ -198,6 +199,44 @@ export default function FuenteDeLuz({ user, soloLectura = false }) {
   const totalPaginas = Math.ceil(inscripcionesFiltradas.length / POR_PAGINA)
   const paginadas = inscripcionesFiltradas.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA)
 
+  // --- Helpers modal inscripción múltiple ---
+  const idsYaInscritosEnCurso = useMemo(() => {
+    if (!inscripcionForm.curso_id) return new Set()
+    return new Set(
+      inscripciones
+        .filter((i) => i.curso_id === inscripcionForm.curso_id)
+        .map((i) => i.miembro_id)
+    )
+  }, [inscripciones, inscripcionForm.curso_id])
+
+  const miembrosDisponiblesModal = useMemo(() => {
+    const q = busquedaMiembroModal.trim().toLowerCase()
+    return miembros.filter((m) => {
+      if (!q) return true
+      return (
+        obtenerNombreMiembro(m).toLowerCase().includes(q) ||
+        String(m.email || m.correo || '').toLowerCase().includes(q)
+      )
+    })
+  }, [miembros, busquedaMiembroModal])
+
+  const toggleMiembroModal = (id) => {
+    if (idsYaInscritosEnCurso.has(id)) return
+    setMiembrosSeleccionados((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    )
+  }
+
+  const abrirModalInscribir = () => {
+    setBusquedaMiembroModal('')
+    setMiembrosSeleccionados([])
+    setInscripcionForm({
+      curso_id: cursos[0]?.id || '',
+      fecha_inicio: new Date().toISOString().split('T')[0],
+    })
+    setModalInscribir(true)
+  }
+
   // --- Acciones Cursos ---
   const crearCurso = async (e) => {
     e.preventDefault()
@@ -271,29 +310,40 @@ export default function FuenteDeLuz({ user, soloLectura = false }) {
   }
 
   // --- Acciones Inscripciones ---
-  const inscribirMiembro = async (e) => {
+  const inscribirMiembros = async (e) => {
     e.preventDefault()
-    if (soloLectura || !inscripcionForm.miembro_id || !inscripcionForm.curso_id) return
+    if (soloLectura || !inscripcionForm.curso_id || miembrosSeleccionados.length === 0) return
+
+    const idsValidos = miembrosSeleccionados.filter(
+      (id) => !idsYaInscritosEnCurso.has(id)
+    )
+    if (idsValidos.length === 0) return
+
     setSaving(true)
-    const { error } = await supabase.from('fuente_luz_inscripciones').insert({
+    setErrorMsg('')
+    const filas = idsValidos.map((miembro_id) => ({
       iglesia_id: iglesiaActivaId,
-      miembro_id: inscripcionForm.miembro_id,
+      miembro_id,
       curso_id: inscripcionForm.curso_id,
       fecha_inicio: inscripcionForm.fecha_inicio,
       estado: 'En curso',
-    })
+    }))
+
+    const { error } = await supabase.from('fuente_luz_inscripciones').insert(filas)
     setSaving(false)
+
     if (error) {
       setErrorMsg(error.message)
     } else {
       setModalInscribir(false)
-      setInscripcionForm({
-        miembro_id: '',
-        curso_id: '',
-        fecha_inicio: new Date().toISOString().split('T')[0],
-      })
+      setMiembrosSeleccionados([])
+      setBusquedaMiembroModal('')
       await cargarTodo(iglesiaActivaId)
-      flash('Miembro inscrito en el curso.')
+      flash(
+        idsValidos.length === 1
+          ? 'Miembro inscrito en el curso.'
+          : `${idsValidos.length} miembros inscritos en el curso.`
+      )
     }
   }
 
@@ -421,11 +471,11 @@ export default function FuenteDeLuz({ user, soloLectura = false }) {
 
           {!soloLectura && tab === 'inscripciones' && (
             <button
-              onClick={() => setModalInscribir(true)}
+              onClick={abrirModalInscribir}
               className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 flex items-center gap-1.5"
             >
               <Plus size={16} />
-              Inscribir Miembro
+              Inscribir Miembros
             </button>
           )}
 
@@ -845,73 +895,152 @@ export default function FuenteDeLuz({ user, soloLectura = false }) {
         </div>
       )}
 
-      {/* MODAL: INSCRIBIR MIEMBRO */}
+      {/* MODAL: INSCRIBIR MIEMBROS (BUSCADOR + SELECCIÓN MÚLTIPLE) */}
       {modalInscribir && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col">
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
-              <h2 className="text-lg font-bold text-slate-800">Inscribir Miembro</h2>
+              <div>
+                <h2 className="text-lg font-bold text-slate-800">Inscribir Miembros</h2>
+                <p className="text-xs text-slate-500">
+                  {miembrosSeleccionados.length} seleccionado(s)
+                </p>
+              </div>
               <button
+                type="button"
                 onClick={() => setModalInscribir(false)}
                 className="text-slate-400 hover:text-slate-600"
               >
                 <X size={20} />
               </button>
             </div>
-            <form onSubmit={inscribirMiembro} className="p-6 space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Miembro *</label>
-                <select
-                  required
-                  value={inscripcionForm.miembro_id}
-                  onChange={(e) =>
-                    setInscripcionForm({ ...inscripcionForm, miembro_id: e.target.value })
-                  }
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
-                >
-                  <option value="">Selecciona un miembro...</option>
-                  {miembros.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {obtenerNombreMiembro(m)}
-                    </option>
-                  ))}
-                </select>
+
+            <form onSubmit={inscribirMiembros} className="p-6 space-y-4 overflow-y-auto">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Curso *</label>
+                  <select
+                    required
+                    value={inscripcionForm.curso_id}
+                    onChange={(e) => {
+                      setInscripcionForm({ ...inscripcionForm, curso_id: e.target.value })
+                      setMiembrosSeleccionados([])
+                    }}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+                  >
+                    <option value="">Selecciona un curso...</option>
+                    {cursos.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.nombre}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    Fecha de inicio
+                  </label>
+                  <input
+                    type="date"
+                    value={inscripcionForm.fecha_inicio}
+                    onChange={(e) =>
+                      setInscripcionForm({ ...inscripcionForm, fecha_inicio: e.target.value })
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                  />
+                </div>
               </div>
 
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Curso *</label>
-                <select
-                  required
-                  value={inscripcionForm.curso_id}
-                  onChange={(e) =>
-                    setInscripcionForm({ ...inscripcionForm, curso_id: e.target.value })
-                  }
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
-                >
-                  <option value="">Selecciona un curso...</option>
-                  {cursos.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.nombre}
-                    </option>
-                  ))}
-                </select>
+              <div className="space-y-2">
+                <div className="relative">
+                  <Search
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                    size={16}
+                  />
+                  <input
+                    type="text"
+                    value={busquedaMiembroModal}
+                    onChange={(e) => setBusquedaMiembroModal(e.target.value)}
+                    placeholder="Buscar miembro por nombre o correo..."
+                    className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-sm"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between text-xs text-slate-500">
+                  <span>{miembrosDisponiblesModal.length} resultado(s)</span>
+                  <div className="flex gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const elegibles = miembrosDisponiblesModal
+                          .map((m) => m.id)
+                          .filter((id) => !idsYaInscritosEnCurso.has(id))
+                        setMiembrosSeleccionados((prev) =>
+                          Array.from(new Set([...prev, ...elegibles]))
+                        )
+                      }}
+                      className="text-indigo-600 hover:underline font-medium"
+                    >
+                      Seleccionar visibles
+                    </button>
+                    {miembrosSeleccionados.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setMiembrosSeleccionados([])}
+                        className="text-slate-500 hover:underline"
+                      >
+                        Limpiar
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="max-h-60 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100">
+                  {miembrosDisponiblesModal.length === 0 ? (
+                    <div className="p-4 text-center text-sm text-slate-400">
+                      No hay miembros que coincidan con la búsqueda.
+                    </div>
+                  ) : (
+                    miembrosDisponiblesModal.map((m) => {
+                      const yaInscrito = idsYaInscritosEnCurso.has(m.id)
+                      const checked = miembrosSeleccionados.includes(m.id)
+                      return (
+                        <label
+                          key={m.id}
+                          className={`flex items-center justify-between px-3.5 py-2.5 text-sm ${
+                            yaInscrito
+                              ? 'bg-slate-50 text-slate-400 cursor-not-allowed'
+                              : checked
+                              ? 'bg-indigo-50/70 cursor-pointer'
+                              : 'hover:bg-slate-50 cursor-pointer'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <input
+                              type="checkbox"
+                              disabled={yaInscrito}
+                              checked={yaInscrito || checked}
+                              onChange={() => toggleMiembroModal(m.id)}
+                              className="w-4 h-4 text-indigo-600 rounded"
+                            />
+                            <span className="truncate font-medium">
+                              {obtenerNombreMiembro(m)}
+                            </span>
+                          </div>
+                          {yaInscrito && (
+                            <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 shrink-0">
+                              Ya inscrito
+                            </span>
+                          )}
+                        </label>
+                      )
+                    })
+                  )}
+                </div>
               </div>
 
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
-                  Fecha de inicio
-                </label>
-                <input
-                  type="date"
-                  value={inscripcionForm.fecha_inicio}
-                  onChange={(e) =>
-                    setInscripcionForm({ ...inscripcionForm, fecha_inicio: e.target.value })
-                  }
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setModalInscribir(false)}
@@ -921,10 +1050,12 @@ export default function FuenteDeLuz({ user, soloLectura = false }) {
                 </button>
                 <button
                   type="submit"
-                  disabled={saving}
+                  disabled={saving || miembrosSeleccionados.length === 0}
                   className="px-4 py-2 text-sm text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg disabled:opacity-50"
                 >
-                  {saving ? 'Guardando...' : 'Inscribir'}
+                  {saving
+                    ? 'Guardando...'
+                    : `Inscribir (${miembrosSeleccionados.length})`}
                 </button>
               </div>
             </form>
