@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './supabaseClient'
 import {
   Calendar,
@@ -36,6 +36,8 @@ export default function Dashboard({
   const [iglesiaFiltro, setIglesiaFiltro] = useState(
     esSuperAdmin ? '' : iglesiaIdUsuario || ''
   )
+  const [dropdownIglesiaAbierto, setDropdownIglesiaAbierto] = useState(false)
+  const comboboxIglesiaRef = useRef(null)
 
   const anioActual = new Date().getFullYear()
   const [anioSeleccionado, setAnioSeleccionado] = useState(anioActual)
@@ -50,6 +52,20 @@ export default function Dashboard({
   const [clases, setClases] = useState([])
   const [cursosFL, setCursosFL] = useState([])
   const [inscripcionesFL, setInscripcionesFL] = useState([])
+
+  // Cerrar combobox de iglesias al hacer clic fuera
+  useEffect(() => {
+    const cerrarAlClickFuera = (e) => {
+      if (
+        comboboxIglesiaRef.current &&
+        !comboboxIglesiaRef.current.contains(e.target)
+      ) {
+        setDropdownIglesiaAbierto(false)
+      }
+    }
+    document.addEventListener('mousedown', cerrarAlClickFuera)
+    return () => document.removeEventListener('mousedown', cerrarAlClickFuera)
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -135,6 +151,11 @@ export default function Dashboard({
       active = false
     }
   }, [esSuperAdmin, iglesiaFiltro, iglesiaIdUsuario])
+
+  const iglesiaSeleccionadaObj = useMemo(
+    () => iglesias.find((ig) => ig.id === iglesiaFiltro) || null,
+    [iglesias, iglesiaFiltro]
+  )
 
   const iglesiasFiltradas = useMemo(() => {
     const q = busquedaIglesia.trim().toLowerCase()
@@ -352,27 +373,97 @@ export default function Dashboard({
           </span>
 
           {esSuperAdmin && (
-            <>
-              <input
-                type="text"
-                placeholder="Buscar iglesia..."
-                value={busquedaIglesia}
-                onChange={(e) => setBusquedaIglesia(e.target.value)}
-                className="px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg w-44"
-              />
-              <select
-                value={iglesiaFiltro}
-                onChange={(e) => setIglesiaFiltro(e.target.value)}
-                className="px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
-              >
-                <option value="">Todas las iglesias</option>
-                {iglesiasFiltradas.map((ig) => (
-                  <option key={ig.id} value={ig.id}>
-                    {ig.nombre}
-                  </option>
-                ))}
-              </select>
-            </>
+            <div ref={comboboxIglesiaRef} className="relative w-64">
+              <div className="flex items-center bg-white border border-slate-300 rounded-lg focus-within:ring-2 focus-within:ring-indigo-500 focus-within:border-indigo-500 overflow-hidden">
+                <input
+                  type="text"
+                  value={
+                    dropdownIglesiaAbierto
+                      ? busquedaIglesia
+                      : iglesiaSeleccionadaObj?.nombre || busquedaIglesia
+                  }
+                  placeholder="Todas las iglesias (buscar...)"
+                  onFocus={() => {
+                    setBusquedaIglesia('')
+                    setDropdownIglesiaAbierto(true)
+                  }}
+                  onChange={(e) => {
+                    setBusquedaIglesia(e.target.value)
+                    setDropdownIglesiaAbierto(true)
+                  }}
+                  className="w-full px-3 py-1.5 text-sm text-slate-800 bg-transparent focus:outline-none"
+                />
+
+                {iglesiaFiltro && (
+                  <button
+                    type="button"
+                    title="Limpiar selección"
+                    onClick={() => {
+                      setIglesiaFiltro('')
+                      setBusquedaIglesia('')
+                      setDropdownIglesiaAbierto(false)
+                    }}
+                    className="px-2 text-xs text-slate-400 hover:text-slate-700"
+                  >
+                    ✕
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  aria-label="Abrir lista de iglesias"
+                  onClick={() => setDropdownIglesiaAbierto((prev) => !prev)}
+                  className="px-2.5 py-1.5 text-slate-500 hover:bg-slate-50 border-l border-slate-200 text-xs"
+                >
+                  ▾
+                </button>
+              </div>
+
+              {dropdownIglesiaAbierto && (
+                <div className="absolute left-0 right-0 mt-1 max-h-64 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-lg z-50 py-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIglesiaFiltro('')
+                      setBusquedaIglesia('')
+                      setDropdownIglesiaAbierto(false)
+                    }}
+                    className={`w-full text-left px-3 py-2 text-sm hover:bg-indigo-50 ${
+                      iglesiaFiltro === ''
+                        ? 'bg-indigo-50 font-semibold text-indigo-700'
+                        : 'text-slate-700'
+                    }`}
+                  >
+                    Todas las iglesias
+                  </button>
+
+                  {iglesiasFiltradas.length === 0 ? (
+                    <div className="px-3 py-2 text-xs text-slate-400">
+                      Sin coincidencias
+                    </div>
+                  ) : (
+                    iglesiasFiltradas.map((ig) => (
+                      <button
+                        key={ig.id}
+                        type="button"
+                        onClick={() => {
+                          setIglesiaFiltro(ig.id)
+                          setBusquedaIglesia(ig.nombre)
+                          setDropdownIglesiaAbierto(false)
+                        }}
+                        className={`w-full text-left px-3 py-2 text-sm hover:bg-indigo-50 ${
+                          iglesiaFiltro === ig.id
+                            ? 'bg-indigo-50 font-semibold text-indigo-700'
+                            : 'text-slate-700'
+                        }`}
+                      >
+                        {ig.nombre}
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
           )}
 
           <select
