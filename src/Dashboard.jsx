@@ -13,6 +13,14 @@ import {
 
 const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
 
+function anioDeFecha(valor) {
+  if (!valor) return null
+  const str = String(valor)
+  const fechaNormalizada = str.includes('T') ? str : `${str}T00:00:00`
+  const d = new Date(fechaNormalizada)
+  return Number.isNaN(d.getTime()) ? null : d.getFullYear()
+}
+
 export default function Dashboard({
   user,
   iglesiaId: iglesiaIdUsuario,
@@ -43,7 +51,6 @@ export default function Dashboard({
   const [cursosFL, setCursosFL] = useState([])
   const [inscripcionesFL, setInscripcionesFL] = useState([])
 
-  // Cargar catálogo de iglesias para filtro (si es super_admin)
   useEffect(() => {
     let active = true
     async function cargarIglesias() {
@@ -55,9 +62,7 @@ export default function Dashboard({
         .from('iglesias')
         .select('id, nombre')
         .order('nombre')
-      if (active) {
-        setIglesias(data || [])
-      }
+      if (active) setIglesias(data || [])
     }
     cargarIglesias()
     return () => {
@@ -65,14 +70,12 @@ export default function Dashboard({
     }
   }, [esSuperAdmin, iglesiaIdUsuario])
 
-  // Cargar datos de módulos respetando el filtro de iglesia
   useEffect(() => {
     let active = true
 
     async function cargarDatos() {
       setLoading(true)
       const filtroId = esSuperAdmin ? iglesiaFiltro : iglesiaIdUsuario
-
       const aplicarIglesia = (q, col = 'iglesia_id') =>
         filtroId ? q.eq(col, filtroId) : q
 
@@ -87,25 +90,31 @@ export default function Dashboard({
       ] = await Promise.all([
         aplicarIglesia(supabase.from('cultos_asistencia').select('*')),
         aplicarIglesia(
-          supabase.from('miembros').select('id, iglesia_id, clase_id, activo')
+          supabase
+            .from('miembros')
+            .select('id, iglesia_id, clase_id, activo, fecha_ingreso, created_at')
         ),
         aplicarIglesia(
-          supabase.from('ministerios').select('id, iglesia_id, activo')
+          supabase.from('ministerios').select('id, iglesia_id, activo, created_at')
         ),
         aplicarIglesia(
-          supabase.from('ministerio_miembros').select('id, iglesia_id, miembro_id')
+          supabase
+            .from('ministerio_miembros')
+            .select('id, iglesia_id, ministerio_id, miembro_id, created_at')
         ),
-        aplicarIglesia(supabase.from('clases').select('id, iglesia_id, activo')),
+        aplicarIglesia(
+          supabase.from('clases').select('id, iglesia_id, activo, created_at')
+        ),
         filtroId
           ? supabase
               .from('fuente_luz_cursos')
-              .select('id, iglesia_id')
+              .select('id, iglesia_id, created_at')
               .or(`iglesia_id.eq.${filtroId},iglesia_id.is.null`)
-          : supabase.from('fuente_luz_cursos').select('id, iglesia_id'),
+          : supabase.from('fuente_luz_cursos').select('id, iglesia_id, created_at'),
         aplicarIglesia(
           supabase
             .from('fuente_luz_inscripciones')
-            .select('id, iglesia_id, miembro_id')
+            .select('id, iglesia_id, curso_id, miembro_id, fecha_inicio, created_at')
         ),
       ])
 
@@ -152,14 +161,12 @@ export default function Dashboard({
       (Number(f.ninos) || 0)
 
     const cultosAnio = cultos.filter((c) => {
-      if (!c.fecha) return false
-      const y = new Date(`${c.fecha}T00:00:00`).getFullYear()
+      const y = anioDeFecha(c.fecha)
       return y === anioNum && pasaPeriodo(c.fecha)
     })
 
     const cultosComp = cultos.filter((c) => {
-      if (!c.fecha) return false
-      const y = new Date(`${c.fecha}T00:00:00`).getFullYear()
+      const y = anioDeFecha(c.fecha)
       return y === compNum && pasaPeriodo(c.fecha)
     })
 
@@ -178,24 +185,62 @@ export default function Dashboard({
         ? (asistenciaAnio / cultosAnio.length).toFixed(1)
         : '0.0'
 
+    // Acumulado mensual (línea comparativa)
     const serieAnio = Array(12).fill(0)
     const serieComp = Array(12).fill(0)
 
     cultos.forEach((f) => {
-      if (!f.fecha) return
-      const d = new Date(`${f.fecha}T00:00:00`)
-      const y = d.getFullYear()
-      const m = d.getMonth()
+      const y = anioDeFecha(f.fecha)
+      if (!y || !pasaPeriodo(f.fecha)) return
+      const m = new Date(`${f.fecha}T00:00:00`).getMonth()
       if (y === anioNum) serieAnio[m] += totalFila(f)
       if (y === compNum) serieComp[m] += totalFila(f)
     })
 
-    const maxSerie = Math.max(1, ...serieAnio, ...serieComp)
+    const acumAnio = serieAnio.reduce((acc, val, i) => {
+      const prev = i > 0 ? acc[i - 1] : 0
+      acc.push(prev + val)
+      return acc
+    }, [])
 
-    const miembrosActivos = miembros.filter((m) => m.activo !== false).length
-    const servidoresUnicos = new Set(servidores.map((s) => s.miembro_id)).size
-    const miembrosEnClases = miembros.filter((m) => Boolean(m.clase_id)).length
-    const alumnosUnicos = new Set(inscripcionesFL.map((i) => i.miembro_id)).size
+    const acumComp = serieComp.reduce((acc, val, i) => {
+      const prev = i > 0 ? acc[i - 1] : 0
+      acc.push(prev + val)
+      return acc
+    }, [])
+
+    const maxAcum = Math.max(1, ...acumAnio, ...acumComp)
+
+    // Filtro por año para tarjetas superiores y 3 tarjetas inferiores
+    const hastaAnio = (valorFecha) => {
+      const y = anioDeFecha(valorFecha)
+      if (!y) return true
+      return y <= anioNum
+    }
+
+    const miembrosActivosAnio = miembros.filter(
+      (m) => m.activo !== false && hastaAnio(m.fecha_ingreso || m.created_at)
+    ).length
+
+    const ministeriosAnio = ministerios.filter((m) => hastaAnio(m.created_at))
+    const idsMinisteriosAnio = new Set(ministeriosAnio.map((m) => m.id))
+    const servidoresAnio = servidores.filter(
+      (s) =>
+        (!s.ministerio_id || idsMinisteriosAnio.has(s.ministerio_id)) &&
+        hastaAnio(s.created_at)
+    )
+    const servidoresUnicos = new Set(servidoresAnio.map((s) => s.miembro_id)).size
+
+    const clasesAnio = clases.filter((c) => hastaAnio(c.created_at))
+    const miembrosEnClasesAnio = miembros.filter(
+      (m) => Boolean(m.clase_id) && hastaAnio(m.fecha_ingreso || m.created_at)
+    ).length
+
+    const cursosFLAnio = cursosFL.filter((c) => hastaAnio(c.created_at))
+    const inscripcionesFLAnio = inscripcionesFL.filter((i) =>
+      hastaAnio(i.fecha_inicio || i.created_at)
+    )
+    const alumnosUnicos = new Set(inscripcionesFLAnio.map((i) => i.miembro_id)).size
 
     return {
       anioNum,
@@ -210,16 +255,16 @@ export default function Dashboard({
       salvos,
       bautismos,
       alcance: salvos + bautismos,
-      miembrosActivos,
+      miembrosActivosAnio,
       servidoresUnicos,
-      totalMinisterios: ministerios.length,
-      totalClases: clases.length,
-      miembrosEnClases,
-      totalCursosFL: cursosFL.length,
+      totalMinisterios: ministeriosAnio.length,
+      totalClases: clasesAnio.length,
+      miembrosEnClases: miembrosEnClasesAnio,
+      totalCursosFL: cursosFLAnio.length,
       alumnosUnicos,
-      serieAnio,
-      serieComp,
-      maxSerie,
+      acumAnio,
+      acumComp,
+      maxAcum,
     }
   }, [
     cultos,
@@ -235,20 +280,38 @@ export default function Dashboard({
     anioActual,
   ])
 
+  const construirPathLineal = (valores, maxVal, width = 900, height = 220) => {
+    const padX = 36
+    const padTop = 16
+    const padBottom = 26
+    const usableW = width - padX * 2
+    const usableH = height - padTop - padBottom
+
+    return valores.map((v, i) => {
+      const x = padX + (i / 11) * usableW
+      const y = padTop + usableH - (v / maxVal) * usableH
+      return { x, y, v }
+    })
+  }
+
+  const puntosAnio = construirPathLineal(metricas.acumAnio, metricas.maxAcum)
+  const puntosComp = construirPathLineal(metricas.acumComp, metricas.maxAcum)
+  const toPointsStr = (pts) => pts.map((p) => `${p.x},${p.y}`).join(' ')
+
   const exportarCSV = () => {
     const filas = [
       ['Metrica', 'Valor'],
       [`Asistencia (${metricas.anioNum})`, metricas.asistenciaAnio],
       [`Acumulado Anual (${metricas.anioNum})`, metricas.asistenciaAnio],
       [`Comparativa (${metricas.compNum})`, metricas.asistenciaComp],
-      [`Miembros Activos (${metricas.anioNum})`, metricas.miembrosActivos],
+      [`Miembros Activos (${metricas.anioNum})`, metricas.miembrosActivosAnio],
       [`Alcance (${metricas.anioNum})`, metricas.alcance],
-      ['Total Ministerios', metricas.totalMinisterios],
-      ['Total Servidores', metricas.servidoresUnicos],
-      ['Total Clases', metricas.totalClases],
-      ['Total Miembros en Clases', metricas.miembrosEnClases],
-      ['Total Cursos Fuente de Luz', metricas.totalCursosFL],
-      ['Total Alumnos Fuente de Luz', metricas.alumnosUnicos],
+      [`Total Ministerios (${metricas.anioNum})`, metricas.totalMinisterios],
+      [`Total Servidores (${metricas.anioNum})`, metricas.servidoresUnicos],
+      [`Total Clases (${metricas.anioNum})`, metricas.totalClases],
+      [`Total Miembros en Clases (${metricas.anioNum})`, metricas.miembrosEnClases],
+      [`Total Cursos Fuente de Luz (${metricas.anioNum})`, metricas.totalCursosFL],
+      [`Total Alumnos Fuente de Luz (${metricas.anioNum})`, metricas.alumnosUnicos],
     ]
     const csv = filas.map((r) => r.join(',')).join('\n')
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
@@ -393,7 +456,7 @@ export default function Dashboard({
             <Users size={16} className="text-emerald-600" />
           </div>
           <div className="mt-3 text-3xl font-bold text-slate-900">
-            {loading ? '—' : metricas.miembrosActivos}
+            {loading ? '—' : metricas.miembrosActivosAnio}
           </div>
           <div className="mt-2 text-xs text-slate-500">
             Sirviendo en ministerios: {metricas.servidoresUnicos}
@@ -414,7 +477,7 @@ export default function Dashboard({
         </div>
       </div>
 
-      {/* Gráfica mensual comparativa */}
+      {/* Gráfica LINEAL comparativa original */}
       <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
         <div className="flex items-center justify-between mb-4">
           <div>
@@ -438,39 +501,81 @@ export default function Dashboard({
           </div>
         </div>
 
-        <div className="grid grid-cols-12 gap-2 items-end h-44 pt-4 border-t border-slate-100">
-          {MESES.map((mes, idx) => {
-            const hAnio = Math.round((metricas.serieAnio[idx] / metricas.maxSerie) * 100)
-            const hComp = Math.round((metricas.serieComp[idx] / metricas.maxSerie) * 100)
-            return (
-              <div key={mes} className="flex flex-col items-center h-full justify-end">
-                <div className="w-full flex items-end justify-center gap-1 flex-1">
-                  <div
-                    title={`${mes} ${metricas.anioNum}: ${metricas.serieAnio[idx]}`}
-                    className="w-2.5 bg-indigo-600 rounded-t transition-all"
-                    style={{ height: `${Math.max(hAnio, metricas.serieAnio[idx] ? 6 : 0)}%` }}
+        <div className="w-full overflow-x-auto">
+          <svg viewBox="0 0 900 220" className="w-full h-56">
+            {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
+              const y = 16 + (1 - ratio) * 178
+              const label = Math.round(metricas.maxAcum * ratio)
+              return (
+                <g key={ratio}>
+                  <line
+                    x1="36"
+                    y1={y}
+                    x2="864"
+                    y2={y}
+                    stroke="#e2e8f0"
+                    strokeDasharray={ratio === 0 ? undefined : '3 3'}
                   />
-                  <div
-                    title={`${mes} ${metricas.compNum}: ${metricas.serieComp[idx]}`}
-                    className="w-2.5 bg-sky-400 rounded-t transition-all"
-                    style={{ height: `${Math.max(hComp, metricas.serieComp[idx] ? 6 : 0)}%` }}
-                  />
-                </div>
-                <span className="text-[11px] text-slate-500 mt-1.5">{mes}</span>
-              </div>
-            )
-          })}
+                  <text x="4" y={y + 4} fontSize="10" fill="#64748b">
+                    {label}
+                  </text>
+                </g>
+              )
+            })}
+
+            <polyline
+              fill="none"
+              stroke="#0ea5e9"
+              strokeWidth="2.5"
+              strokeDasharray="5 4"
+              points={toPointsStr(puntosComp)}
+            />
+            <polyline
+              fill="none"
+              stroke="#4f46e5"
+              strokeWidth="2.5"
+              points={toPointsStr(puntosAnio)}
+            />
+
+            {puntosComp.map((p, idx) => (
+              <circle key={`c-${idx}`} cx={p.x} cy={p.y} r="3.5" fill="#0ea5e9">
+                <title>{`${MESES[idx]} ${metricas.compNum}: ${p.v}`}</title>
+              </circle>
+            ))}
+
+            {puntosAnio.map((p, idx) => (
+              <circle key={`a-${idx}`} cx={p.x} cy={p.y} r="4" fill="#4f46e5">
+                <title>{`${MESES[idx]} ${metricas.anioNum}: ${p.v}`}</title>
+              </circle>
+            ))}
+
+            {MESES.map((mes, idx) => {
+              const x = 36 + (idx / 11) * (900 - 72)
+              return (
+                <text
+                  key={mes}
+                  x={x}
+                  y="214"
+                  textAnchor="middle"
+                  fontSize="11"
+                  fill="#64748b"
+                >
+                  {mes}
+                </text>
+              )
+            })}
+          </svg>
         </div>
       </div>
 
-      {/* 3 Tarjetas inferiores: SOLO TOTALES */}
+      {/* 3 Tarjetas inferiores: SOLO TOTALES (filtrados por iglesia y año) */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {puedeVerModulo('ministerios') && (
           <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-sm font-semibold text-indigo-700">
                 <HandHeart size={16} />
-                <span>Ministerios</span>
+                <span>Ministerios ({metricas.anioNum})</span>
               </div>
               <button
                 type="button"
@@ -502,7 +607,7 @@ export default function Dashboard({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-sm font-semibold text-indigo-700">
                 <BookOpen size={16} />
-                <span>Clases</span>
+                <span>Clases ({metricas.anioNum})</span>
               </div>
               <button
                 type="button"
@@ -534,7 +639,7 @@ export default function Dashboard({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-sm font-semibold text-amber-700">
                 <GraduationCap size={16} />
-                <span>Cursos (Fuente de Luz)</span>
+                <span>Cursos (Fuente de Luz) ({metricas.anioNum})</span>
               </div>
               <button
                 type="button"
