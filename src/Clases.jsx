@@ -1,18 +1,32 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { supabase } from './supabaseClient'
 import { BookOpen, Plus, Pencil, Trash2, X, Search } from 'lucide-react'
 import Paginacion from './Paginacion'
 
 const POR_PAGINA = 10
 
+const calcularAsistentesSesion = (s) => {
+  if (typeof s.total_asistentes === 'number') return s.total_asistentes
+  return (
+    Number(s.varones || 0) +
+    Number(s.mujeres || 0) +
+    Number(s.ninos || 0) +
+    Number(s.invitados_varones || 0) +
+    Number(s.invitados_mujeres || 0)
+  )
+}
+
 export default function Clases({ user }) {
   const rol = user?.app_metadata?.rol || 'admin'
   const esSuperAdmin = rol === 'super_admin'
   const miIglesiaId = user?.app_metadata?.iglesia_id || null
+  const anioActual = new Date().getFullYear()
 
   const [clases, setClases] = useState([])
   const [iglesias, setIglesias] = useState([])
   const [maestros, setMaestros] = useState([])
+  const [miembrosClase, setMiembrosClase] = useState([])
+  const [sesionesClase, setSesionesClase] = useState([])
   const [loading, setLoading] = useState(true)
   const [busqueda, setBusqueda] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
@@ -48,8 +62,40 @@ export default function Clases({ user }) {
       p_iglesia_id: idIglesia,
     })
     if (!error) {
-      setMaestros(data || [])
+      setMaestros((prev) => {
+        const mapa = new Map(prev.map((m) => [m.id, m]))
+        for (const m of data || []) mapa.set(m.id, m)
+        return Array.from(mapa.values())
+      })
     }
+  }
+
+  const cargarDesgloseClases = async (listaClases) => {
+    const idsClases = (listaClases || []).map((c) => c.id)
+    if (idsClases.length === 0) {
+      setMiembrosClase([])
+      setSesionesClase([])
+      return
+    }
+
+    const inicioAnio = `${anioActual}-01-01`
+    const finAnio = `${anioActual}-12-31`
+
+    const [resMiembros, resSesiones] = await Promise.all([
+      supabase
+        .from('miembros')
+        .select('id, clase_id, activo')
+        .in('clase_id', idsClases),
+      supabase
+        .from('sesiones_lista')
+        .select('id, clase_id, fecha, varones, mujeres, ninos, invitados_varones, invitados_mujeres')
+        .in('clase_id', idsClases)
+        .gte('fecha', inicioAnio)
+        .lte('fecha', finAnio),
+    ])
+
+    if (!resMiembros.error) setMiembrosClase(resMiembros.data || [])
+    if (!resSesiones.error) setSesionesClase(resSesiones.data || [])
   }
 
   const cargarClases = async () => {
@@ -61,6 +107,10 @@ export default function Clases({ user }) {
       .order('edad_min', { ascending: true, nullsFirst: false })
       .order('nombre', { ascending: true })
 
+    if (!esSuperAdmin && miIglesiaId) {
+      query = query.eq('iglesia_id', miIglesiaId)
+    }
+
     if (busqueda.trim() !== '') {
       query = query.ilike('nombre', `%${busqueda.trim()}%`)
     }
@@ -68,8 +118,16 @@ export default function Clases({ user }) {
     const { data, error } = await query
     if (error) {
       setErrorMsg('Error al cargar clases: ' + error.message)
+      setClases([])
+      setMiembrosClase([])
+      setSesionesClase([])
     } else {
-      setClases(data || [])
+      const lista = data || []
+      setClases(lista)
+      await cargarDesgloseClases(lista)
+
+      const iglesiasUnicas = [...new Set(lista.map((c) => c.iglesia_id).filter(Boolean))]
+      await Promise.all(iglesiasUnicas.map((idIg) => cargarMaestros(idIg)))
     }
     setLoading(false)
   }
@@ -85,19 +143,60 @@ export default function Clases({ user }) {
     setPagina(1)
     const timer = setTimeout(cargarClases, 300)
     return () => clearTimeout(timer)
-  }, [busqueda])
+  }, [busqueda, esSuperAdmin, miIglesiaId])
 
-  // Cuando el super_admin cambia de iglesia en el modal, recargamos los maestros de esa iglesia
   useEffect(() => {
     if (modalAbierto && form.iglesia_id) {
       cargarMaestros(form.iglesia_id)
     }
   }, [modalAbierto, form.iglesia_id])
 
+  const desglosePorClase = useMemo(() => {
+    const mapa = new Map()
+
+    for (const m of miembrosClase) {
+      if (!m.clase_id) continue
+      const prev = mapa.get(m.clase_id) || {
+        activos: 0,
+        inactivos: 0,
+        sesiones: 0,
+        sumaAsistencia: 0,
+      }
+      if (m.activo === false) prev.inactivos += 1
+      else prev.activos += 1
+      mapa.set(m.clase_id, prev)
+    }
+
+    for (const s of sesionesClase) {
+      if (!s.clase_id) continue
+      const prev = mapa.get(s.clase_id) || {
+        activos: 0,
+        inactivos: 0,
+        sesiones: 0,
+        sumaAsistencia: 0,
+      }
+      prev.sesiones += 1
+      prev.sumaAsistencia += calcularAsistentesSesion(s)
+      mapa.set(s.clase_id, prev)
+    }
+
+    return mapa
+  }, [miembrosClase, sesionesClase])
+
+  const mapaMaestros = useMemo(
+    () => new Map(maestros.map((m) => [m.id, m])),
+    [maestros]
+  )
+
+  const maestrosForm = useMemo(
+    () => maestros.filter((m) => !form.iglesia_id || !m.iglesia_id || m.iglesia_id === form.iglesia_id),
+    [maestros, form.iglesia_id]
+  )
+
   const abrirNuevo = () => {
     setErrorMsg('')
     setEditandoId(null)
-    const iglesiaInicial = esSuperAdmin ? (iglesias[0]?.id || '') : miIglesiaId || ''
+    const iglesiaInicial = esSuperAdmin ? iglesias[0]?.id || '' : miIglesiaId || ''
     setForm({
       nombre: '',
       edad_min: '',
@@ -193,15 +292,12 @@ export default function Clases({ user }) {
 
   const obtenerCorreoMaestro = (maestroId) => {
     if (!maestroId) return 'Sin asignar'
-    const m = maestros.find((u) => u.id === maestroId)
+    const m = mapaMaestros.get(maestroId)
     return m ? m.email : 'Asignado'
   }
 
   const totalPaginas = Math.ceil(clases.length / POR_PAGINA)
-  const clasesPaginadas = clases.slice(
-    (pagina - 1) * POR_PAGINA,
-    pagina * POR_PAGINA
-  )
+  const clasesPaginadas = clases.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA)
 
   return (
     <div>
@@ -212,7 +308,8 @@ export default function Clases({ user }) {
             Clases
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            {clases.length} {clases.length === 1 ? 'clase registrada' : 'clases registradas'} por rango de edad
+            {clases.length} {clases.length === 1 ? 'clase registrada' : 'clases registradas'} por
+            rango de edad
           </p>
         </div>
 
@@ -246,7 +343,9 @@ export default function Clases({ user }) {
         {loading ? (
           <div className="p-8 text-center text-slate-500 text-sm">Cargando clases...</div>
         ) : clases.length === 0 ? (
-          <div className="p-8 text-center text-slate-500 text-sm">Aún no hay clases registradas.</div>
+          <div className="p-8 text-center text-slate-500 text-sm">
+            Aún no hay clases registradas.
+          </div>
         ) : (
           <>
             <div className="overflow-x-auto">
@@ -257,52 +356,79 @@ export default function Clases({ user }) {
                     <th className="py-3 px-4">Rango de edad</th>
                     <th className="py-3 px-4">Maestro</th>
                     {esSuperAdmin && <th className="py-3 px-4">Iglesia</th>}
+                    <th className="py-3 px-4 text-center">Alumnos</th>
+                    <th className="py-3 px-4 text-center">Sesiones ({anioActual})</th>
                     <th className="py-3 px-4">Estado</th>
                     <th className="py-3 px-4 text-right">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-sm">
-                  {clasesPaginadas.map((clase) => (
-                    <tr key={clase.id} className="hover:bg-slate-50 transition">
-                      <td className="py-3 px-4 font-medium text-slate-800">{clase.nombre}</td>
-                      <td className="py-3 px-4 text-slate-600">
-                        {formatearRango(clase.edad_min, clase.edad_max)}
-                      </td>
-                      <td className="py-3 px-4 text-slate-600">
-                        {obtenerCorreoMaestro(clase.maestro_id)}
-                      </td>
-                      {esSuperAdmin && (
+                  {clasesPaginadas.map((clase) => {
+                    const stats = desglosePorClase.get(clase.id) || {
+                      activos: 0,
+                      inactivos: 0,
+                      sesiones: 0,
+                      sumaAsistencia: 0,
+                    }
+                    const promedio =
+                      stats.sesiones > 0
+                        ? (stats.sumaAsistencia / stats.sesiones).toFixed(1)
+                        : '0.0'
+
+                    return (
+                      <tr key={clase.id} className="hover:bg-slate-50 transition">
+                        <td className="py-3 px-4 font-medium text-slate-800">{clase.nombre}</td>
                         <td className="py-3 px-4 text-slate-600">
-                          {clase.iglesias?.nombre || '-'}
+                          {formatearRango(clase.edad_min, clase.edad_max)}
                         </td>
-                      )}
-                      <td className="py-3 px-4">
-                        <span
-                          className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                            clase.activo ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          {clase.activo ? 'Activa' : 'Inactiva'}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            onClick={() => abrirEditar(clase)}
-                            className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition"
+                        <td className="py-3 px-4 text-slate-600">
+                          {obtenerCorreoMaestro(clase.maestro_id)}
+                        </td>
+                        {esSuperAdmin && (
+                          <td className="py-3 px-4 text-slate-600">
+                            {clase.iglesias?.nombre || '-'}
+                          </td>
+                        )}
+                        <td className="py-3 px-4 text-center">
+                          <div className="font-semibold text-slate-800">{stats.activos}</div>
+                          <div className="text-[11px] text-slate-500">
+                            Inactivos: {stats.inactivos}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-center">
+                          <div className="font-semibold text-slate-800">{stats.sesiones}</div>
+                          <div className="text-[11px] text-slate-500">Prom: {promedio}</div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                              clase.activo
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
                           >
-                            <Pencil size={16} />
-                          </button>
-                          <button
-                            onClick={() => eliminarClase(clase.id, clase.nombre)}
-                            className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                            {clase.activo ? 'Activa' : 'Inactiva'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              onClick={() => abrirEditar(clase)}
+                              className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition"
+                            >
+                              <Pencil size={16} />
+                            </button>
+                            <button
+                              onClick={() => eliminarClase(clase.id, clase.nombre)}
+                              className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
                 </tbody>
               </table>
             </div>
@@ -415,7 +541,7 @@ export default function Clases({ user }) {
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 >
                   <option value="">Sin asignar</option>
-                  {maestros.map((m) => (
+                  {maestrosForm.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.email} ({m.rol})
                     </option>
