@@ -8,10 +8,13 @@ import Ministerios from './Ministerios'
 import Asistencia from './Asistencia'
 import FuenteDeLuz from './FuenteDeLuz'
 import Dashboard from './Dashboard'
+// Si ya tienes el componente, descomenta la siguiente línea:
+// import Usuarios from './Usuarios'
 import {
   LayoutDashboard,
   Church,
   Users,
+  UserCog,
   BookOpen,
   HandHeart,
   CalendarCheck,
@@ -107,7 +110,6 @@ export default function App() {
     return <Login />
   }
 
-  // Bloquea el acceso directo al panel mientras se completa el restablecimiento
   if (modoRecuperacion) {
     return (
       <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
@@ -187,6 +189,7 @@ export default function App() {
   const esPrivilegiado = rol === 'privilegiado'
   const esCliente = rol === 'cliente'
   const soloLectura = esCliente
+  const puedeGestionarUsuarios = esSuperAdmin || esAdmin
 
   const etiquetaRol =
     rol === 'super_admin'
@@ -221,7 +224,6 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-slate-50">
-      {/* Barra superior solo para móvil */}
       <header className="md:hidden flex items-center justify-between bg-slate-900 text-white px-4 py-3 sticky top-0 z-40 shadow-sm">
         <span className="font-bold text-lg tracking-tight">APPAVANCE</span>
         <button
@@ -233,7 +235,6 @@ export default function App() {
         </button>
       </header>
 
-      {/* Fondo oscuro al abrir el menú en móvil */}
       {menuAbierto && (
         <div
           onClick={() => setMenuAbierto(false)}
@@ -241,7 +242,6 @@ export default function App() {
         />
       )}
 
-      {/* Menú lateral */}
       <aside
         className={`fixed inset-y-0 left-0 z-50 w-64 bg-slate-900 text-white flex flex-col transform transition-transform duration-200 ease-in-out md:static md:translate-x-0 ${
           menuAbierto ? 'translate-x-0' : '-translate-x-full'
@@ -271,6 +271,13 @@ export default function App() {
             <button onClick={() => irA('iglesias')} className={navItemClass('iglesias')}>
               <Church size={18} />
               Iglesias
+            </button>
+          )}
+
+          {puedeGestionarUsuarios && (
+            <button onClick={() => irA('usuarios')} className={navItemClass('usuarios')}>
+              <UserCog size={18} />
+              Usuarios
             </button>
           )}
 
@@ -331,7 +338,6 @@ export default function App() {
         </div>
       </aside>
 
-      {/* Contenido principal */}
       <main className="flex-1 w-full min-w-0 p-4 md:p-8 overflow-y-auto">
         {activeTab === 'dashboard' && (
           <Dashboard
@@ -345,6 +351,18 @@ export default function App() {
         )}
 
         {activeTab === 'iglesias' && esSuperAdmin && <Iglesias />}
+
+        {activeTab === 'usuarios' && puedeGestionarUsuarios && (
+          // Reemplaza este bloque por: <Usuarios user={user} esSuperAdmin={esSuperAdmin} iglesiaId={iglesiaId} />
+          <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
+            <h1 className="text-xl font-bold text-slate-800">Usuarios</h1>
+            <p className="text-sm text-slate-500 mt-1">
+              Conecta aquí el componente <code className="text-slate-700">Usuarios.jsx</code> para
+              administrar cuentas y roles.
+            </p>
+          </div>
+        )}
+
         {activeTab === 'miembros' && puedeVer('miembros') && (
           <Miembros user={user} soloLectura={soloLectura} />
         )}
