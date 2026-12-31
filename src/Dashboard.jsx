@@ -7,7 +7,6 @@ import {
   HandHeart,
   BookOpen,
   GraduationCap,
-  Download,
   Filter,
 } from 'lucide-react'
 
@@ -365,71 +364,6 @@ export default function Dashboard({
   const puntosComp = construirPathLineal(metricas.acumComp, metricas.maxAcum)
   const toPointsStr = (pts) => pts.map((p) => `${p.x},${p.y}`).join(' ')
 
-  const exportarExcel = () => {
-    const filas = [
-      ['Métrica', 'Valor'],
-      [
-        `Asistencia ${metricas.nombreMesActual} ${metricas.anioHoy} (al día ${metricas.diaHoy})`,
-        metricas.asistenciaMesActual,
-      ],
-      ['Promedio mensual por registro', Number(metricas.promedioMesActual)],
-      ['Varones (mes actual)', metricas.hombresMesActual],
-      ['Mujeres (mes actual)', metricas.mujeresMesActual],
-      ['Niños (mes actual)', metricas.ninosMesActual],
-      [`Acumulado Anual (${metricas.anioNum})`, metricas.asistenciaAnio],
-      ['Promedio anual por registro', Number(metricas.promedio)],
-      ['Varones (anual)', metricas.hombres],
-      ['Mujeres (anual)', metricas.mujeres],
-      ['Niños (anual)', metricas.ninos],
-      [`Comparativa (${metricas.compNum})`, metricas.asistenciaComp],
-      [`Miembros Activos (${metricas.anioNum})`, metricas.miembrosActivosAnio],
-      [`Alcance (${metricas.anioNum})`, metricas.alcance],
-      [`Total Ministerios (${metricas.anioNum})`, metricas.totalMinisterios],
-      [`Total Servidores (${metricas.anioNum})`, metricas.servidoresUnicos],
-      [`Total Clases (${metricas.anioNum})`, metricas.totalClases],
-      [`Total Miembros en Clases (${metricas.anioNum})`, metricas.miembrosEnClases],
-      [`Total Cursos Fuente de Luz (${metricas.anioNum})`, metricas.totalCursosFL],
-      [`Total Alumnos Fuente de Luz (${metricas.anioNum})`, metricas.alumnosUnicos],
-    ]
-
-    const escaparXml = (valor) =>
-      String(valor ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-
-    const filasXml = filas
-      .map(
-        (fila) =>
-          `<Row>${fila
-            .map((celda) => {
-              const esNumero = typeof celda === 'number' && !Number.isNaN(celda)
-              const tipo = esNumero ? 'Number' : 'String'
-              return `<Cell><Data ss:Type="${tipo}">${escaparXml(celda)}</Data></Cell>`
-            })
-            .join('')}</Row>`
-      )
-      .join('')
-
-    const xml = `<?xml version="1.0"?>
-<?mso-application progid="Excel.Sheet"?>
-<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
- xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
-  <Worksheet ss:Name="Dashboard">
-    <Table>${filasXml}</Table>
-  </Worksheet>
-</Workbook>`
-
-    const blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `dashboard_appavance_${metricas.anioNum}.xls`
-    a.click()
-    URL.revokeObjectURL(url)
-  }
-
   const verModulo = (tab) => {
     if (typeof onIrA === 'function') onIrA(tab)
   }
@@ -585,14 +519,6 @@ export default function Dashboard({
               </option>
             ))}
           </select>
-
-          <button
-            type="button"
-            onClick={exportarExcel}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg"
-          >
-            <Download size={15} /> Excel
-          </button>
         </div>
       </div>
 
