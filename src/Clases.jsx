@@ -10,13 +10,13 @@ const calcularInvitadosSesion = (s) =>
 
 const obtenerNombreMaestro = (m) => {
   if (!m) return ''
-  const nombre =
+  return (
     m.nombre_completo ||
+    m.full_name ||
     m.nombre ||
-    [m.nombres, m.apellidos].filter(Boolean).join(' ').trim()
-  if (nombre) return nombre
-  if (m.email) return m.email.split('@')[0]
-  return ''
+    [m.nombres, m.apellidos].filter(Boolean).join(' ').trim() ||
+    ''
+  )
 }
 
 export default function Clases({ user }) {
@@ -297,8 +297,12 @@ export default function Clases({ user }) {
     const nombre = obtenerNombreMaestro(m)
     return (
       <div>
-        <div className="font-medium text-slate-800">{nombre}</div>
-        {m.email && <div className="text-xs text-slate-500">{m.email}</div>}
+        {nombre && <div className="font-medium text-slate-800">{nombre}</div>}
+        {m.email && (
+          <div className={nombre ? 'text-xs text-slate-500' : 'text-sm text-slate-700'}>
+            {m.email}
+          </div>
+        )}
       </div>
     )
   }
