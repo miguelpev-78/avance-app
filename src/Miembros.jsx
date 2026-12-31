@@ -14,7 +14,7 @@ import {
 const FORM_INICIAL = {
   nombre_completo: '',
   telefono: '',
-  correo: '',
+  email: '',
   iglesia_id: '',
   activo: true,
 }
@@ -98,7 +98,7 @@ export default function Miembros({
     let query = supabase
       .from('miembros')
       .select(
-        'id, iglesia_id, nombre_completo, telefono, correo, activo, iglesia:iglesias!miembros_iglesia_id_fkey(id, nombre)'
+        'id, iglesia_id, nombre_completo, telefono, email, activo, iglesia:iglesias!miembros_iglesia_id_fkey(id, nombre)'
       )
       .order('nombre_completo', { ascending: true })
 
@@ -166,7 +166,7 @@ export default function Miembros({
       if (!q) return true
       const nombreIglesia =
         m.iglesia?.nombre || mapaIglesias.get(m.iglesia_id)?.nombre || ''
-      return [m.nombre_completo, m.telefono, m.correo, nombreIglesia]
+      return [m.nombre_completo, m.telefono, m.email, nombreIglesia]
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(q))
     })
@@ -238,7 +238,7 @@ export default function Miembros({
       {
         nombre_completo: form.nombre_completo.trim(),
         telefono: form.telefono.trim() || null,
-        correo: form.correo.trim() || null,
+        email: form.email.trim() || null,
         iglesia_id: iglesiaFinal,
         activo: Boolean(form.activo),
       },
@@ -446,7 +446,7 @@ export default function Miembros({
                 <th className="py-3 px-4">Nombre</th>
                 {esSuperAdmin && <th className="py-3 px-4">Iglesia</th>}
                 <th className="py-3 px-4">Teléfono</th>
-                <th className="py-3 px-4">Correo</th>
+                <th className="py-3 px-4">Email</th>
                 <th className="py-3 px-4">Estado</th>
               </tr>
             </thead>
@@ -486,7 +486,7 @@ export default function Miembros({
                       {m.telefono || '—'}
                     </td>
                     <td className="py-3 px-4 text-slate-600">
-                      {m.correo || '—'}
+                      {m.email || '—'}
                     </td>
                     <td className="py-3 px-4">
                       <span
@@ -688,12 +688,12 @@ export default function Miembros({
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">
-                  Correo
+                  Email
                 </label>
                 <input
                   type="email"
-                  value={form.correo}
-                  onChange={(e) => setForm({ ...form, correo: e.target.value })}
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
