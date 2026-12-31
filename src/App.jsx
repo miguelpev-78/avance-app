@@ -7,6 +7,7 @@ import Clases from './Clases'
 import Ministerios from './Ministerios'
 import Asistencia from './Asistencia'
 import FuenteDeLuz from './FuenteDeLuz'
+import Dashboard from './Dashboard'
 import {
   LayoutDashboard,
   Church,
@@ -333,31 +334,14 @@ export default function App() {
       {/* Contenido principal */}
       <main className="flex-1 w-full min-w-0 p-4 md:p-8 overflow-y-auto">
         {activeTab === 'dashboard' && (
-          <div>
-            <h1 className="text-2xl font-bold text-slate-800">Bienvenido a APPAVANCE</h1>
-            <p className="text-sm text-slate-500 mt-1">
-              Sesión iniciada como{' '}
-              <span className="font-medium text-slate-700">{user.email}</span>
-            </p>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mt-6">
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                <p className="text-xs text-slate-500 uppercase font-semibold">Rol actual</p>
-                <p className="text-lg font-bold text-indigo-600 mt-2">{etiquetaRol}</p>
-              </div>
-
-              {iglesiaId && (
-                <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                  <p className="text-xs text-slate-500 uppercase font-semibold">
-                    ID de Iglesia (JWT)
-                  </p>
-                  <p className="text-xs font-mono text-slate-700 mt-2 break-all">
-                    {iglesiaId}
-                  </p>
-                </div>
-              )}
-            </div>
-          </div>
+          <Dashboard
+            user={user}
+            iglesiaId={iglesiaId}
+            rol={rol}
+            soloLectura={soloLectura}
+            puedeVer={puedeVer}
+            onIrA={irA}
+          />
         )}
 
         {activeTab === 'iglesias' && esSuperAdmin && <Iglesias />}
