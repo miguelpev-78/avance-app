@@ -8,8 +8,7 @@ import Ministerios from './Ministerios'
 import Asistencia from './Asistencia'
 import FuenteDeLuz from './FuenteDeLuz'
 import Dashboard from './Dashboard'
-// Si ya tienes el componente, descomenta la siguiente línea:
-// import Usuarios from './Usuarios'
+import Usuarios from './Usuarios'
 import {
   LayoutDashboard,
   Church,
