@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import * as XLSX from 'xlsx'
 import { supabase } from './supabaseClient'
 import {
   Calendar,
@@ -181,6 +182,43 @@ export default function Dashboard({
       (Number(f.mujeres) || 0) +
       (Number(f.ninos) || 0)
 
+    // Asistencia del mes en curso hasta el día de hoy
+    const hoy = new Date()
+    const mesActual = hoy.getMonth()
+    const anioHoy = hoy.getFullYear()
+    const diaHoy = hoy.getDate()
+
+    const cultosMesActual = cultos.filter((c) => {
+      if (!c.fecha) return false
+      const d = new Date(`${c.fecha}T00:00:00`)
+      return (
+        d.getFullYear() === anioHoy &&
+        d.getMonth() === mesActual &&
+        d.getDate() <= diaHoy
+      )
+    })
+
+    const asistenciaMesActual = cultosMesActual.reduce(
+      (acc, f) => acc + totalFila(f),
+      0
+    )
+    const hombresMesActual = cultosMesActual.reduce(
+      (acc, f) => acc + (Number(f.varones) || 0),
+      0
+    )
+    const mujeresMesActual = cultosMesActual.reduce(
+      (acc, f) => acc + (Number(f.mujeres) || 0),
+      0
+    )
+    const ninosMesActual = cultosMesActual.reduce(
+      (acc, f) => acc + (Number(f.ninos) || 0),
+      0
+    )
+    const promedioMesActual =
+      cultosMesActual.length > 0
+        ? (asistenciaMesActual / cultosMesActual.length).toFixed(1)
+        : '0.0'
+
     const cultosAnio = cultos.filter((c) => {
       const y = anioDeFecha(c.fecha)
       return y === anioNum && pasaPeriodo(c.fecha)
@@ -266,6 +304,15 @@ export default function Dashboard({
     return {
       anioNum,
       compNum,
+      nombreMesActual: MESES[mesActual],
+      anioHoy,
+      diaHoy,
+      asistenciaMesActual,
+      registrosMesActual: cultosMesActual.length,
+      promedioMesActual,
+      hombresMesActual,
+      mujeresMesActual,
+      ninosMesActual,
       asistenciaAnio,
       asistenciaComp,
       registrosCount: cultosAnio.length,
@@ -319,11 +366,22 @@ export default function Dashboard({
   const puntosComp = construirPathLineal(metricas.acumComp, metricas.maxAcum)
   const toPointsStr = (pts) => pts.map((p) => `${p.x},${p.y}`).join(' ')
 
-  const exportarCSV = () => {
+  const exportarExcel = () => {
     const filas = [
-      ['Metrica', 'Valor'],
-      [`Asistencia (${metricas.anioNum})`, metricas.asistenciaAnio],
+      ['Métrica', 'Valor'],
+      [
+        `Asistencia ${metricas.nombreMesActual} ${metricas.anioHoy} (al día ${metricas.diaHoy})`,
+        metricas.asistenciaMesActual,
+      ],
+      ['Promedio mensual por registro', Number(metricas.promedioMesActual)],
+      ['Varones (mes actual)', metricas.hombresMesActual],
+      ['Mujeres (mes actual)', metricas.mujeresMesActual],
+      ['Niños (mes actual)', metricas.ninosMesActual],
       [`Acumulado Anual (${metricas.anioNum})`, metricas.asistenciaAnio],
+      ['Promedio anual por registro', Number(metricas.promedio)],
+      ['Varones (anual)', metricas.hombres],
+      ['Mujeres (anual)', metricas.mujeres],
+      ['Niños (anual)', metricas.ninos],
       [`Comparativa (${metricas.compNum})`, metricas.asistenciaComp],
       [`Miembros Activos (${metricas.anioNum})`, metricas.miembrosActivosAnio],
       [`Alcance (${metricas.anioNum})`, metricas.alcance],
@@ -334,14 +392,12 @@ export default function Dashboard({
       [`Total Cursos Fuente de Luz (${metricas.anioNum})`, metricas.totalCursosFL],
       [`Total Alumnos Fuente de Luz (${metricas.anioNum})`, metricas.alumnosUnicos],
     ]
-    const csv = filas.map((r) => r.join(',')).join('\n')
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `dashboard_appavance_${metricas.anioNum}.csv`
-    a.click()
-    URL.revokeObjectURL(url)
+
+    const ws = XLSX.utils.aoa_to_sheet(filas)
+    ws['!cols'] = [{ wch: 44 }, { wch: 16 }]
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, ws, 'Dashboard')
+    XLSX.writeFile(wb, `dashboard_appavance_${metricas.anioNum}.xlsx`)
   }
 
   const verModulo = (tab) => {
@@ -502,10 +558,10 @@ export default function Dashboard({
 
           <button
             type="button"
-            onClick={exportarCSV}
+            onClick={exportarExcel}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg"
           >
-            <Download size={15} /> CSV
+            <Download size={15} /> Excel
           </button>
         </div>
       </div>
@@ -514,17 +570,21 @@ export default function Dashboard({
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
           <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-slate-500">
-            <span>ASISTENCIA ({metricas.anioNum})</span>
+            <span>
+              ASISTENCIA ({metricas.nombreMesActual} al {metricas.diaHoy})
+            </span>
             <Calendar size={16} className="text-indigo-600" />
           </div>
           <div className="mt-3 text-3xl font-bold text-slate-900">
-            {loading ? '—' : metricas.asistenciaAnio}
+            {loading ? '—' : metricas.asistenciaMesActual}
           </div>
           <div className="mt-2 text-xs font-medium text-indigo-600">
-            Promedio: {metricas.promedio} por registro ({metricas.registrosCount})
+            Promedio: {metricas.promedioMesActual} por registro (
+            {metricas.registrosMesActual})
           </div>
           <div className="mt-1 text-xs text-slate-500">
-            H: {metricas.hombres} · M: {metricas.mujeres} · Niños: {metricas.ninos}
+            H: {metricas.hombresMesActual} · M: {metricas.mujeresMesActual} · Niños:{' '}
+            {metricas.ninosMesActual}
           </div>
         </div>
 
@@ -536,7 +596,13 @@ export default function Dashboard({
           <div className="mt-3 text-3xl font-bold text-slate-900">
             {loading ? '—' : metricas.asistenciaAnio}
           </div>
-          <div className="mt-2 text-xs text-slate-500">
+          <div className="mt-2 text-xs font-medium text-indigo-600">
+            Promedio: {metricas.promedio} por registro ({metricas.registrosCount})
+          </div>
+          <div className="mt-1 text-xs text-slate-500">
+            H: {metricas.hombres} · M: {metricas.mujeres} · Niños: {metricas.ninos}
+          </div>
+          <div className="mt-1 text-xs text-slate-400">
             {metricas.compNum}: {metricas.asistenciaComp}
           </div>
         </div>
