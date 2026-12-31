@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { supabase } from './supabaseClient'
 import { HandHeart, Plus, Pencil, Trash2, X, Search, Users, UserPlus, Check } from 'lucide-react'
 import Paginacion from './Paginacion'
@@ -17,6 +17,7 @@ export default function Ministerios({ user }) {
   const miIglesiaId = user?.app_metadata?.iglesia_id || null
 
   const [ministerios, setMinisterios] = useState([])
+  const [asignaciones, setAsignaciones] = useState([])
   const [iglesias, setIglesias] = useState([])
   const [loading, setLoading] = useState(true)
   const [busqueda, setBusqueda] = useState('')
@@ -54,6 +55,21 @@ export default function Ministerios({ user }) {
     setIglesias(data || [])
   }
 
+  const cargarAsignaciones = async (idsMinisterios) => {
+    if (!idsMinisterios || idsMinisterios.length === 0) {
+      setAsignaciones([])
+      return
+    }
+    const { data, error } = await supabase
+      .from('ministerio_miembros')
+      .select('ministerio_id, rol')
+      .in('ministerio_id', idsMinisterios)
+
+    if (!error) {
+      setAsignaciones(data || [])
+    }
+  }
+
   const cargarMinisterios = async () => {
     setLoading(true)
     setErrorMsg('')
@@ -62,6 +78,10 @@ export default function Ministerios({ user }) {
       .select('*, iglesias(id, nombre)')
       .order('nombre', { ascending: true })
 
+    if (!esSuperAdmin && miIglesiaId) {
+      query = query.eq('iglesia_id', miIglesiaId)
+    }
+
     if (busqueda.trim() !== '') {
       query = query.ilike('nombre', `%${busqueda.trim()}%`)
     }
@@ -69,8 +89,12 @@ export default function Ministerios({ user }) {
     const { data, error } = await query
     if (error) {
       setErrorMsg('Error al cargar ministerios: ' + error.message)
+      setMinisterios([])
+      setAsignaciones([])
     } else {
-      setMinisterios(data || [])
+      const lista = data || []
+      setMinisterios(lista)
+      await cargarAsignaciones(lista.map((m) => m.id))
     }
     setLoading(false)
   }
@@ -83,7 +107,26 @@ export default function Ministerios({ user }) {
     setPagina(1)
     const timer = setTimeout(cargarMinisterios, 300)
     return () => clearTimeout(timer)
-  }, [busqueda])
+  }, [busqueda, esSuperAdmin, miIglesiaId])
+
+  const resumenPorMinisterio = useMemo(() => {
+    const mapa = new Map()
+    for (const row of asignaciones) {
+      const prev = mapa.get(row.ministerio_id) || {
+        total: 0,
+        lideres: 0,
+        coordinadores: 0,
+        servidores: 0,
+      }
+      prev.total += 1
+      const r = normalizar(row.rol || '')
+      if (r.includes('lider')) prev.lideres += 1
+      else if (r.includes('coordinador')) prev.coordinadores += 1
+      else prev.servidores += 1
+      mapa.set(row.ministerio_id, prev)
+    }
+    return mapa
+  }, [asignaciones])
 
   const abrirNuevo = () => {
     setErrorMsg('')
@@ -92,7 +135,7 @@ export default function Ministerios({ user }) {
       nombre: '',
       descripcion: '',
       activo: true,
-      iglesia_id: esSuperAdmin ? (iglesias[0]?.id || '') : miIglesiaId || '',
+      iglesia_id: esSuperAdmin ? iglesias[0]?.id || '' : miIglesiaId || '',
     })
     setModalAbierto(true)
   }
@@ -118,7 +161,7 @@ export default function Ministerios({ user }) {
     e.preventDefault()
     setErrorMsg('')
 
-    const iglesiaFinal = esSuperAdmin ? form.iglesia_id : (miIglesiaId || form.iglesia_id)
+    const iglesiaFinal = esSuperAdmin ? form.iglesia_id : miIglesiaId || form.iglesia_id
     if (!iglesiaFinal) {
       setErrorMsg('Debes seleccionar una iglesia.')
       return
@@ -228,7 +271,10 @@ export default function Ministerios({ user }) {
       setNuevoMiembroId('')
       setBusquedaMiembro('')
       setNuevoRol('Servidor')
-      cargarEquipoYMiembros(ministerioSel)
+      await Promise.all([
+        cargarEquipoYMiembros(ministerioSel),
+        cargarAsignaciones(ministerios.map((m) => m.id)),
+      ])
     }
   }
 
@@ -237,11 +283,13 @@ export default function Ministerios({ user }) {
     if (error) {
       setErrorEquipo('Error al quitar: ' + error.message)
     } else {
-      cargarEquipoYMiembros(ministerioSel)
+      await Promise.all([
+        cargarEquipoYMiembros(ministerioSel),
+        cargarAsignaciones(ministerios.map((m) => m.id)),
+      ])
     }
   }
 
-  // Filtrar miembros que aún no están en el equipo + texto de búsqueda
   const idsEnEquipo = new Set(equipo.map((item) => item.miembro_id))
   const opcionesMiembros = miembrosDisponibles.filter((m) => !idsEnEquipo.has(m.id))
   const opcionesFiltradas = opcionesMiembros.filter((m) => {
@@ -266,7 +314,8 @@ export default function Ministerios({ user }) {
             Ministerios
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            {ministerios.length} {ministerios.length === 1 ? 'ministerio registrado' : 'ministerios registrados'}
+            {ministerios.length}{' '}
+            {ministerios.length === 1 ? 'ministerio registrado' : 'ministerios registrados'}
           </p>
         </div>
 
@@ -300,7 +349,9 @@ export default function Ministerios({ user }) {
         {loading ? (
           <div className="p-8 text-center text-slate-500 text-sm">Cargando ministerios...</div>
         ) : ministerios.length === 0 ? (
-          <div className="p-8 text-center text-slate-500 text-sm">Aún no hay ministerios registrados.</div>
+          <div className="p-8 text-center text-slate-500 text-sm">
+            Aún no hay ministerios registrados.
+          </div>
         ) : (
           <>
             <div className="overflow-x-auto">
@@ -310,53 +361,71 @@ export default function Ministerios({ user }) {
                     <th className="py-3 px-4">Ministerio</th>
                     <th className="py-3 px-4">Descripción</th>
                     {esSuperAdmin && <th className="py-3 px-4">Iglesia</th>}
+                    <th className="py-3 px-4 text-center">Equipo</th>
                     <th className="py-3 px-4">Estado</th>
                     <th className="py-3 px-4 text-right">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-sm">
-                  {ministeriosPaginados.map((min) => (
-                    <tr key={min.id} className="hover:bg-slate-50 transition">
-                      <td className="py-3 px-4 font-medium text-slate-800">{min.nombre}</td>
-                      <td className="py-3 px-4 text-slate-600">{min.descripcion || '-'}</td>
-                      {esSuperAdmin && (
-                        <td className="py-3 px-4 text-slate-600">{min.iglesias?.nombre || '-'}</td>
-                      )}
-                      <td className="py-3 px-4">
-                        <span
-                          className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                            min.activo ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          {min.activo ? 'Activo' : 'Inactivo'}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            onClick={() => abrirEquipo(min)}
-                            title="Gestionar equipo"
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition mr-1"
+                  {ministeriosPaginados.map((min) => {
+                    const stats = resumenPorMinisterio.get(min.id) || {
+                      total: 0,
+                      lideres: 0,
+                      coordinadores: 0,
+                      servidores: 0,
+                    }
+
+                    return (
+                      <tr key={min.id} className="hover:bg-slate-50 transition">
+                        <td className="py-3 px-4 font-medium text-slate-800">{min.nombre}</td>
+                        <td className="py-3 px-4 text-slate-600">{min.descripcion || '-'}</td>
+                        {esSuperAdmin && (
+                          <td className="py-3 px-4 text-slate-600">{min.iglesias?.nombre || '-'}</td>
+                        )}
+                        <td className="py-3 px-4 text-center">
+                          <div className="font-semibold text-slate-800">{stats.total}</div>
+                          <div className="text-[11px] text-slate-500">
+                            L: {stats.lideres} · C: {stats.coordinadores} · S: {stats.servidores}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                              min.activo
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
                           >
-                            <Users size={15} />
-                            Equipo
-                          </button>
-                          <button
-                            onClick={() => abrirEditar(min)}
-                            className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition"
-                          >
-                            <Pencil size={16} />
-                          </button>
-                          <button
-                            onClick={() => eliminarMinisterio(min.id, min.nombre)}
-                            className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                            {min.activo ? 'Activo' : 'Inactivo'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              onClick={() => abrirEquipo(min)}
+                              title="Gestionar equipo"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition mr-1"
+                            >
+                              <Users size={15} />
+                              Equipo
+                            </button>
+                            <button
+                              onClick={() => abrirEditar(min)}
+                              className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition"
+                            >
+                              <Pencil size={16} />
+                            </button>
+                            <button
+                              onClick={() => eliminarMinisterio(min.id, min.nombre)}
+                              className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
                 </tbody>
               </table>
             </div>
@@ -499,7 +568,6 @@ export default function Ministerios({ user }) {
                 </div>
               )}
 
-              {/* Formulario para agregar miembro con buscador */}
               <form
                 onSubmit={agregarAlEquipo}
                 className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3"
@@ -508,7 +576,6 @@ export default function Ministerios({ user }) {
                   <UserPlus size={14} /> Agregar servidor
                 </p>
 
-                {/* Buscador de miembros */}
                 <div className="relative">
                   <Search
                     className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
@@ -539,7 +606,6 @@ export default function Ministerios({ user }) {
                   )}
                 </div>
 
-                {/* Lista filtrada con scroll */}
                 <div className="max-h-40 overflow-y-auto bg-white border border-slate-200 rounded-lg divide-y divide-slate-100">
                   {opcionesMiembros.length === 0 ? (
                     <p className="p-3 text-center text-xs text-slate-400">
@@ -547,7 +613,7 @@ export default function Ministerios({ user }) {
                     </p>
                   ) : opcionesFiltradas.length === 0 ? (
                     <p className="p-3 text-center text-xs text-slate-400">
-                      No se encontraron miembros con "{busquedaMiembro}".
+                      No se encontraron miembros con &quot;{busquedaMiembro}&quot;.
                     </p>
                   ) : (
                     opcionesFiltradas.map((m) => {
@@ -590,12 +656,11 @@ export default function Ministerios({ user }) {
                     disabled={!nuevoMiembroId}
                     className="px-4 py-1.5 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg disabled:opacity-50 transition"
                   >
-                    {miembroSeleccionado ? `Asignar` : 'Asignar'}
+                    {miembroSeleccionado ? 'Asignar' : 'Asignar'}
                   </button>
                 </div>
               </form>
 
-              {/* Lista de miembros asignados */}
               {cargandoEquipo ? (
                 <div className="py-6 text-center text-sm text-slate-500">Cargando equipo...</div>
               ) : equipo.length === 0 ? (
