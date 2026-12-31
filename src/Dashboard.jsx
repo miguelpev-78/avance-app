@@ -258,6 +258,13 @@ export default function Dashboard({
       const inicioB = `${anioComparar}-01-01`
       const finB = `${anioComparar}-12-31`
 
+      const consultaCursos = filtrarIglesia
+        ? supabase
+            .from('fuente_luz_cursos')
+            .select('id, nombre, iglesia_id')
+            .or(`iglesia_id.eq.${filtrarIglesia},iglesia_id.is.null`)
+        : supabase.from('fuente_luz_cursos').select('id, nombre, iglesia_id')
+
       const [
         resMiembros,
         resMinMiembros,
@@ -275,11 +282,11 @@ export default function Dashboard({
         ),
         aplicarFiltroIglesia(supabase.from('ministerios').select('id, nombre')),
         aplicarFiltroIglesia(supabase.from('clases').select('id, nombre')),
-        aplicarFiltroIglesia(supabase.from('fuente_luz_cursos').select('id, nombre')),
+        consultaCursos,
         aplicarFiltroIglesia(
           supabase
             .from('fuente_luz_inscripciones')
-            .select('curso_id, miembro_id, estado')
+            .select('curso_id, miembro_id, estado, iglesia_id')
         ),
         aplicarFiltroIglesia(
           supabase
@@ -307,6 +314,13 @@ export default function Dashboard({
             .lte('fecha', finA)
         ),
       ])
+
+      if (resCursos.error) {
+        console.error('Dashboard fuente_luz_cursos error:', resCursos.error)
+      }
+      if (resInscripciones.error) {
+        console.error('Dashboard fuente_luz_inscripciones error:', resInscripciones.error)
+      }
 
       const primerError = [
         resMiembros.error,
@@ -357,7 +371,10 @@ export default function Dashboard({
         }))
         .sort((a, b) => b.miembros - a.miembros)
 
-      // Conteos por Curso (Fuente de Luz)
+      // Conteos por Curso (Fuente de Luz) con respaldo si hay inscripciones huérfanas
+      const mapaCursos = new Map(
+        (resCursos.data || []).map((c) => [c.id, { id: c.id, nombre: c.nombre }])
+      )
       const conteoCurso = new Map()
       for (const ins of resInscripciones.data || []) {
         const prev = conteoCurso.get(ins.curso_id) || { total: 0, concluidos: 0 }
@@ -371,8 +388,15 @@ export default function Dashboard({
           prev.concluidos += 1
         }
         conteoCurso.set(ins.curso_id, prev)
+
+        if (!mapaCursos.has(ins.curso_id)) {
+          mapaCursos.set(ins.curso_id, {
+            id: ins.curso_id,
+            nombre: 'Curso (verificar catálogo)',
+          })
+        }
       }
-      const cursosTabla = (resCursos.data || [])
+      const cursosTabla = Array.from(mapaCursos.values())
         .map((c) => ({
           id: c.id,
           nombre: c.nombre,
