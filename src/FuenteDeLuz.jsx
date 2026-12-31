@@ -44,6 +44,7 @@ export default function FuenteDeLuz({ user, soloLectura = false }) {
   const [errorMsg, setErrorMsg] = useState('')
   const [okMsg, setOkMsg] = useState('')
   const [busqueda, setBusqueda] = useState('')
+  const [filtroEstado, setFiltroEstado] = useState('todos')
   const [pagina, setPagina] = useState(1)
 
   // Modal: Nuevo Curso
@@ -105,7 +106,7 @@ export default function FuenteDeLuz({ user, soloLectura = false }) {
         supabase
           .from('fuente_luz_cursos')
           .select('*')
-          .eq('iglesia_id', idIglesia)
+          .or(`iglesia_id.eq.${idIglesia},iglesia_id.is.null`)
           .order('nombre'),
         supabase.from('miembros').select('*').eq('iglesia_id', idIglesia),
         supabase
@@ -171,7 +172,9 @@ export default function FuenteDeLuz({ user, soloLectura = false }) {
     }, 0)
 
     const versiculosCompletos = totalVersiculos > 0 && dados >= totalVersiculos
-    const cumpleTodo = Boolean(ins.examen_1_aprobado && ins.examen_2_aprobado && versiculosCompletos)
+    const cumpleTodo = Boolean(
+      ins.examen_1_aprobado && ins.examen_2_aprobado && versiculosCompletos
+    )
 
     return {
       totalCapitulos: caps.length,
@@ -182,19 +185,64 @@ export default function FuenteDeLuz({ user, soloLectura = false }) {
     }
   }
 
+  const cursosDesglose = useMemo(() => {
+    return cursos.map((curso) => {
+      const caps = getCapitulosCurso(curso.id)
+      const totalVersiculos = caps.reduce((a, c) => a + (Number(c.total_versiculos) || 0), 0)
+      const insCurso = inscripciones.filter((i) => i.curso_id === curso.id)
+
+      let graduados = 0
+      let enCurso = 0
+      let sumaPct = 0
+
+      for (const ins of insCurso) {
+        const res = getResumenInscripcion(ins)
+        const esGraduado = ins.estado === 'Graduado' || res.cumpleTodo
+        if (esGraduado) graduados += 1
+        else enCurso += 1
+
+        if (totalVersiculos > 0) {
+          sumaPct += Math.min(100, (res.dados / totalVersiculos) * 100)
+        }
+      }
+
+      const avancePromedio =
+        insCurso.length > 0 && totalVersiculos > 0
+          ? Math.round(sumaPct / insCurso.length)
+          : 0
+
+      return {
+        ...curso,
+        totalCapitulos: caps.length,
+        totalVersiculos,
+        inscritos: insCurso.length,
+        enCurso,
+        graduados,
+        avancePromedio,
+      }
+    })
+  }, [cursos, capitulos, inscripciones, progreso])
+
   const inscripcionesFiltradas = useMemo(() => {
     const q = busqueda.trim().toLowerCase()
-    if (!q) return inscripciones
     return inscripciones.filter((ins) => {
+      const res = getResumenInscripcion(ins)
+      const estadoEfectivo = res.cumpleTodo ? 'Graduado' : ins.estado || 'En curso'
+
+      if (filtroEstado !== 'todos' && estadoEfectivo !== filtroEstado) {
+        return false
+      }
+
+      if (!q) return true
       const m = miembros.find((x) => x.id === ins.miembro_id)
       const c = cursos.find((x) => x.id === ins.curso_id)
       return (
         obtenerNombreMiembro(m).toLowerCase().includes(q) ||
         (c?.nombre || '').toLowerCase().includes(q) ||
-        (ins.estado || '').toLowerCase().includes(q)
+        estadoEfectivo.toLowerCase().includes(q)
       )
     })
-  }, [inscripciones, miembros, cursos, busqueda])
+  }, [inscripciones, miembros, cursos, progreso, capitulos, busqueda, filtroEstado])
 
   const totalPaginas = Math.ceil(inscripcionesFiltradas.length / POR_PAGINA)
   const paginadas = inscripcionesFiltradas.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA)
@@ -314,9 +362,7 @@ export default function FuenteDeLuz({ user, soloLectura = false }) {
     e.preventDefault()
     if (soloLectura || !inscripcionForm.curso_id || miembrosSeleccionados.length === 0) return
 
-    const idsValidos = miembrosSeleccionados.filter(
-      (id) => !idsYaInscritosEnCurso.has(id)
-    )
+    const idsValidos = miembrosSeleccionados.filter((id) => !idsYaInscritosEnCurso.has(id))
     if (idsValidos.length === 0) return
 
     setSaving(true)
@@ -534,18 +580,36 @@ export default function FuenteDeLuz({ user, soloLectura = false }) {
       {/* TAB 1: INSCRIPCIONES */}
       {tab === 'inscripciones' && (
         <div className="space-y-4">
-          <div className="relative">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-            <input
-              type="text"
-              value={busqueda}
+          <div className="flex flex-col sm:flex-row gap-3">
+            <div className="relative flex-1">
+              <Search
+                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                size={18}
+              />
+              <input
+                type="text"
+                value={busqueda}
+                onChange={(e) => {
+                  setBusqueda(e.target.value)
+                  setPagina(1)
+                }}
+                placeholder="Buscar por miembro, curso o estado..."
+                className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm"
+              />
+            </div>
+
+            <select
+              value={filtroEstado}
               onChange={(e) => {
-                setBusqueda(e.target.value)
+                setFiltroEstado(e.target.value)
                 setPagina(1)
               }}
-              placeholder="Buscar por miembro, curso o estado..."
-              className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm"
-            />
+              className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-700 shadow-sm"
+            >
+              <option value="todos">Todos los estados</option>
+              <option value="En curso">En curso</option>
+              <option value="Graduado">Graduado</option>
+            </select>
           </div>
 
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
@@ -683,56 +747,89 @@ export default function FuenteDeLuz({ user, soloLectura = false }) {
         </div>
       )}
 
-      {/* TAB 2: CURSOS Y CAPÍTULOS */}
+      {/* TAB 2: CURSOS Y CAPÍTULOS (Tabla desglosada) */}
       {tab === 'cursos' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {cursos.length === 0 ? (
-            <div className="col-span-full bg-white p-8 rounded-xl border border-slate-200 text-center text-slate-500 text-sm">
+        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          {loading ? (
+            <div className="p-8 text-center text-slate-500 text-sm">Cargando...</div>
+          ) : cursosDesglose.length === 0 ? (
+            <div className="p-8 text-center text-slate-500 text-sm">
               Aún no hay cursos creados. Presiona <strong>Nuevo Curso</strong> para empezar.
             </div>
           ) : (
-            cursos.map((curso) => {
-              const caps = getCapitulosCurso(curso.id)
-              const totalVers = caps.reduce((a, c) => a + (Number(c.total_versiculos) || 0), 0)
-              return (
-                <div
-                  key={curso.id}
-                  className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between gap-4"
-                >
-                  <div>
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="font-bold text-slate-800">{curso.nombre}</h3>
-                      {!soloLectura && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase">
+                    <th className="py-3 px-4">Curso</th>
+                    <th className="py-3 px-4 text-center">Inscritos</th>
+                    <th className="py-3 px-4 text-center">En curso</th>
+                    <th className="py-3 px-4 text-center">Graduados</th>
+                    <th className="py-3 px-4 text-center">Capítulos / Vers.</th>
+                    <th className="py-3 px-4">Avance promedio</th>
+                    <th className="py-3 px-4 text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {cursosDesglose.map((curso) => (
+                    <tr key={curso.id} className="hover:bg-slate-50">
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-slate-800">{curso.nombre}</div>
+                        {curso.descripcion && (
+                          <div className="text-xs text-slate-500">{curso.descripcion}</div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-center font-semibold text-slate-800">
+                        {curso.inscritos}
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-700">
+                          {curso.enCurso}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700">
+                          {curso.graduados}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-center text-xs text-slate-600">
+                        {curso.totalCapitulos} cap. · {curso.totalVersiculos} vers.
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-medium text-slate-700 w-10">
+                            {curso.avancePromedio}%
+                          </span>
+                          <div className="w-20 h-2 bg-slate-200 rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-indigo-500"
+                              style={{ width: `${curso.avancePromedio}%` }}
+                            />
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
                         <button
-                          onClick={() => eliminarCurso(curso.id)}
-                          className="text-slate-400 hover:text-red-500"
-                          title="Eliminar curso"
+                          onClick={() => abrirCapitulos(curso)}
+                          className="px-2.5 py-1 text-xs font-medium text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg"
                         >
-                          <Trash2 size={16} />
+                          {soloLectura ? 'Ver capítulos' : 'Capítulos'}
                         </button>
-                      )}
-                    </div>
-                    {curso.descripcion && (
-                      <p className="text-xs text-slate-500 mt-1">{curso.descripcion}</p>
-                    )}
-                    <div className="flex items-center gap-3 mt-3 text-xs text-slate-600">
-                      <span className="px-2 py-0.5 bg-slate-100 rounded-full">
-                        {caps.length} capítulos
-                      </span>
-                      <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded-full">
-                        {totalVers} versículos
-                      </span>
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => abrirCapitulos(curso)}
-                    className="w-full py-2 text-xs font-medium text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition"
-                  >
-                    {soloLectura ? 'Ver capítulos' : 'Gestionar capítulos y versículos'}
-                  </button>
-                </div>
-              )
-            })
+                        {!soloLectura && (
+                          <button
+                            onClick={() => eliminarCurso(curso.id)}
+                            className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg"
+                            title="Eliminar curso"
+                          >
+                            <Trash2 size={16} className="inline" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       )}
@@ -743,24 +840,31 @@ export default function FuenteDeLuz({ user, soloLectura = false }) {
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-md">
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
               <h2 className="text-lg font-bold text-slate-800">Nuevo Curso</h2>
-              <button onClick={() => setModalCurso(false)} className="text-slate-400 hover:text-slate-600">
+              <button
+                onClick={() => setModalCurso(false)}
+                className="text-slate-400 hover:text-slate-600"
+              >
                 <X size={20} />
               </button>
             </div>
             <form onSubmit={crearCurso} className="p-6 space-y-4">
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Nombre del curso *</label>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Nombre del curso *
+                </label>
                 <input
                   type="text"
                   required
                   value={cursoForm.nombre}
                   onChange={(e) => setCursoForm({ ...cursoForm, nombre: e.target.value })}
-                  placeholder="Ej. Vida Cristiana, El Camino a la Paz..."
+                  placeholder="Ej. Vida Cristiana, Un lugar llamado cielo..."
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Descripción</label>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Descripción
+                </label>
                 <textarea
                   rows="2"
                   value={cursoForm.descripcion}
@@ -827,10 +931,10 @@ export default function FuenteDeLuz({ user, soloLectura = false }) {
                     <label className="block text-[11px] text-slate-500 mb-0.5">Título</label>
                     <input
                       type="text"
-                      placeholder="Opcional"
                       value={capForm.titulo}
                       onChange={(e) => setCapForm({ ...capForm, titulo: e.target.value })}
-                      className="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-sm bg-white"
+                      placeholder="Título del capítulo"
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm bg-white"
                     />
                   </div>
                   <div className="col-span-3">
@@ -850,9 +954,9 @@ export default function FuenteDeLuz({ user, soloLectura = false }) {
                     <button
                       type="submit"
                       disabled={saving}
-                      className="w-full py-1.5 bg-indigo-600 text-white rounded-lg text-sm hover:bg-indigo-700"
+                      className="w-full py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-medium disabled:opacity-50"
                     >
-                      +
+                      Agregar
                     </button>
                   </div>
                 </form>
@@ -860,32 +964,33 @@ export default function FuenteDeLuz({ user, soloLectura = false }) {
 
               <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
                 {getCapitulosCurso(cursoSeleccionado.id).length === 0 ? (
-                  <div className="p-4 text-center text-sm text-slate-400">
-                    Este curso aún no tiene capítulos.
+                  <div className="p-4 text-center text-xs text-slate-400">
+                    Sin capítulos registrados.
                   </div>
                 ) : (
                   getCapitulosCurso(cursoSeleccionado.id).map((cap) => (
                     <div
                       key={cap.id}
-                      className="flex items-center justify-between px-4 py-2.5 text-sm"
+                      className="flex items-center justify-between px-4 py-2.5 text-sm bg-white"
                     >
                       <div>
-                        <span className="font-semibold text-slate-700">Cap. {cap.numero}:</span>{' '}
-                        <span className="text-slate-600">{cap.titulo}</span>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700">
-                          {cap.total_versiculos} versículos
+                        <span className="font-semibold text-slate-700 mr-2">
+                          Cap. {cap.numero}:
                         </span>
-                        {!soloLectura && (
-                          <button
-                            onClick={() => eliminarCapitulo(cap.id)}
-                            className="text-slate-400 hover:text-red-500"
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        )}
+                        <span className="text-slate-600">{cap.titulo}</span>
+                        <span className="ml-2 text-xs text-indigo-600">
+                          ({cap.total_versiculos} vers.)
+                        </span>
                       </div>
+                      {!soloLectura && (
+                        <button
+                          onClick={() => eliminarCapitulo(cap.id)}
+                          className="text-slate-400 hover:text-red-600"
+                          title="Eliminar capítulo"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      )}
                     </div>
                   ))
                 )}
@@ -895,30 +1000,23 @@ export default function FuenteDeLuz({ user, soloLectura = false }) {
         </div>
       )}
 
-      {/* MODAL: INSCRIBIR MIEMBROS (BUSCADOR + SELECCIÓN MÚLTIPLE) */}
+      {/* MODAL: INSCRIBIR MIEMBROS */}
       {modalInscribir && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col">
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
-              <div>
-                <h2 className="text-lg font-bold text-slate-800">Inscribir Miembros</h2>
-                <p className="text-xs text-slate-500">
-                  {miembrosSeleccionados.length} seleccionado(s)
-                </p>
-              </div>
+              <h2 className="text-lg font-bold text-slate-800">Inscribir Miembros</h2>
               <button
-                type="button"
                 onClick={() => setModalInscribir(false)}
                 className="text-slate-400 hover:text-slate-600"
               >
                 <X size={20} />
               </button>
             </div>
-
             <form onSubmit={inscribirMiembros} className="p-6 space-y-4 overflow-y-auto">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">Curso *</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Curso *</label>
                   <select
                     required
                     value={inscripcionForm.curso_id}
@@ -928,7 +1026,6 @@ export default function FuenteDeLuz({ user, soloLectura = false }) {
                     }}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
                   >
-                    <option value="">Selecciona un curso...</option>
                     {cursos.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.nombre}
@@ -936,9 +1033,8 @@ export default function FuenteDeLuz({ user, soloLectura = false }) {
                     ))}
                   </select>
                 </div>
-
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
                     Fecha de inicio
                   </label>
                   <input
@@ -952,95 +1048,42 @@ export default function FuenteDeLuz({ user, soloLectura = false }) {
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <div className="relative">
-                  <Search
-                    className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-                    size={16}
-                  />
-                  <input
-                    type="text"
-                    value={busquedaMiembroModal}
-                    onChange={(e) => setBusquedaMiembroModal(e.target.value)}
-                    placeholder="Buscar miembro por nombre o correo..."
-                    className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-sm"
-                  />
-                </div>
-
-                <div className="flex items-center justify-between text-xs text-slate-500">
-                  <span>{miembrosDisponiblesModal.length} resultado(s)</span>
-                  <div className="flex gap-3">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const elegibles = miembrosDisponiblesModal
-                          .map((m) => m.id)
-                          .filter((id) => !idsYaInscritosEnCurso.has(id))
-                        setMiembrosSeleccionados((prev) =>
-                          Array.from(new Set([...prev, ...elegibles]))
-                        )
-                      }}
-                      className="text-indigo-600 hover:underline font-medium"
-                    >
-                      Seleccionar visibles
-                    </button>
-                    {miembrosSeleccionados.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setMiembrosSeleccionados([])}
-                        className="text-slate-500 hover:underline"
+              <div>
+                <input
+                  type="text"
+                  value={busquedaMiembroModal}
+                  onChange={(e) => setBusquedaMiembroModal(e.target.value)}
+                  placeholder="Buscar miembro..."
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm mb-2"
+                />
+                <div className="border border-slate-200 rounded-xl max-h-52 overflow-y-auto divide-y divide-slate-100">
+                  {miembrosDisponiblesModal.map((m) => {
+                    const yaInscrito = idsYaInscritosEnCurso.has(m.id)
+                    const marcado = miembrosSeleccionados.includes(m.id)
+                    return (
+                      <label
+                        key={m.id}
+                        className={`flex items-center justify-between px-3 py-2 text-sm ${
+                          yaInscrito ? 'bg-slate-50 text-slate-400' : 'hover:bg-indigo-50 cursor-pointer'
+                        }`}
                       >
-                        Limpiar
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="max-h-60 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100">
-                  {miembrosDisponiblesModal.length === 0 ? (
-                    <div className="p-4 text-center text-sm text-slate-400">
-                      No hay miembros que coincidan con la búsqueda.
-                    </div>
-                  ) : (
-                    miembrosDisponiblesModal.map((m) => {
-                      const yaInscrito = idsYaInscritosEnCurso.has(m.id)
-                      const checked = miembrosSeleccionados.includes(m.id)
-                      return (
-                        <label
-                          key={m.id}
-                          className={`flex items-center justify-between px-3.5 py-2.5 text-sm ${
-                            yaInscrito
-                              ? 'bg-slate-50 text-slate-400 cursor-not-allowed'
-                              : checked
-                              ? 'bg-indigo-50/70 cursor-pointer'
-                              : 'hover:bg-slate-50 cursor-pointer'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <input
-                              type="checkbox"
-                              disabled={yaInscrito}
-                              checked={yaInscrito || checked}
-                              onChange={() => toggleMiembroModal(m.id)}
-                              className="w-4 h-4 text-indigo-600 rounded"
-                            />
-                            <span className="truncate font-medium">
-                              {obtenerNombreMiembro(m)}
-                            </span>
-                          </div>
-                          {yaInscrito && (
-                            <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 shrink-0">
-                              Ya inscrito
-                            </span>
-                          )}
-                        </label>
-                      )
-                    })
-                  )}
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            disabled={yaInscrito}
+                            checked={yaInscrito || marcado}
+                            onChange={() => toggleMiembroModal(m.id)}
+                          />
+                          <span>{obtenerNombreMiembro(m)}</span>
+                        </div>
+                        {yaInscrito && <span className="text-xs">Ya inscrito</span>}
+                      </label>
+                    )
+                  })}
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setModalInscribir(false)}
@@ -1053,9 +1096,7 @@ export default function FuenteDeLuz({ user, soloLectura = false }) {
                   disabled={saving || miembrosSeleccionados.length === 0}
                   className="px-4 py-2 text-sm text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg disabled:opacity-50"
                 >
-                  {saving
-                    ? 'Guardando...'
-                    : `Inscribir (${miembrosSeleccionados.length})`}
+                  {saving ? 'Guardando...' : `Inscribir (${miembrosSeleccionados.length})`}
                 </button>
               </div>
             </form>
@@ -1063,26 +1104,20 @@ export default function FuenteDeLuz({ user, soloLectura = false }) {
         </div>
       )}
 
-      {/* MODAL: PROGRESO (EXÁMENES + VERSÍCULOS POR CAPÍTULO) */}
+      {/* MODAL: PROGRESO */}
       {inscripcionActiva && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <form
-            onSubmit={guardarProgreso}
-            className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col"
-          >
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col">
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
               <div>
-                <h2 className="text-lg font-bold text-slate-800">
+                <h2 className="text-lg font-bold text-slate-800">Progreso del estudiante</h2>
+                <p className="text-xs text-slate-500">
                   {obtenerNombreMiembro(
                     miembros.find((m) => m.id === inscripcionActiva.miembro_id)
                   )}
-                </h2>
-                <p className="text-xs text-slate-500">
-                  {cursos.find((c) => c.id === inscripcionActiva.curso_id)?.nombre}
                 </p>
               </div>
               <button
-                type="button"
                 onClick={() => setInscripcionActiva(null)}
                 className="text-slate-400 hover:text-slate-600"
               >
@@ -1090,160 +1125,110 @@ export default function FuenteDeLuz({ user, soloLectura = false }) {
               </button>
             </div>
 
-            <div className="p-6 overflow-y-auto space-y-5">
-              {/* Exámenes */}
-              <div>
-                <h3 className="text-xs font-semibold text-slate-500 uppercase mb-2">
-                  Exámenes del curso (debe aprobar los 2)
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="p-3 border border-slate-200 rounded-xl space-y-2">
-                    <label className="flex items-center gap-2 text-sm font-medium text-slate-700 cursor-pointer">
+            <form onSubmit={guardarProgreso} className="p-6 space-y-4 overflow-y-auto">
+              <div className="space-y-2">
+                {getCapitulosCurso(inscripcionActiva.curso_id).map((cap) => (
+                  <div
+                    key={cap.id}
+                    className="flex items-center justify-between gap-3 p-2.5 border border-slate-200 rounded-lg text-sm"
+                  >
+                    <span className="text-slate-700">
+                      Cap. {cap.numero}: {cap.titulo}
+                    </span>
+                    <div className="flex items-center gap-1.5">
                       <input
-                        type="checkbox"
+                        type="number"
+                        min="0"
+                        max={cap.total_versiculos}
                         disabled={soloLectura}
-                        checked={examenesDraft.examen_1_aprobado}
+                        value={progresoDraft[cap.id] ?? 0}
                         onChange={(e) =>
-                          setExamenesDraft({
-                            ...examenesDraft,
-                            examen_1_aprobado: e.target.checked,
-                          })
+                          setProgresoDraft((prev) => ({
+                            ...prev,
+                            [cap.id]: e.target.value,
+                          }))
                         }
-                        className="w-4 h-4 text-emerald-600 rounded"
+                        className="w-16 px-2 py-1 border border-slate-300 rounded text-right"
                       />
-                      Examen 1 aprobado
-                    </label>
-                    <input
-                      type="number"
-                      placeholder="Nota (opcional)"
-                      disabled={soloLectura}
-                      value={examenesDraft.examen_1_nota}
-                      onChange={(e) =>
-                        setExamenesDraft({ ...examenesDraft, examen_1_nota: e.target.value })
-                      }
-                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs"
-                    />
-                  </div>
-
-                  <div className="p-3 border border-slate-200 rounded-xl space-y-2">
-                    <label className="flex items-center gap-2 text-sm font-medium text-slate-700 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        disabled={soloLectura}
-                        checked={examenesDraft.examen_2_aprobado}
-                        onChange={(e) =>
-                          setExamenesDraft({
-                            ...examenesDraft,
-                            examen_2_aprobado: e.target.checked,
-                          })
-                        }
-                        className="w-4 h-4 text-emerald-600 rounded"
-                      />
-                      Examen 2 aprobado
-                    </label>
-                    <input
-                      type="number"
-                      placeholder="Nota (opcional)"
-                      disabled={soloLectura}
-                      value={examenesDraft.examen_2_nota}
-                      onChange={(e) =>
-                        setExamenesDraft({ ...examenesDraft, examen_2_nota: e.target.value })
-                      }
-                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Versículos por capítulo */}
-              <div>
-                <h3 className="text-xs font-semibold text-slate-500 uppercase mb-2">
-                  Versículos dados por capítulo
-                </h3>
-                <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
-                  {getCapitulosCurso(inscripcionActiva.curso_id).length === 0 ? (
-                    <div className="p-4 text-center text-sm text-slate-400">
-                      Agrega capítulos al curso en la pestaña "Cursos y Capítulos".
+                      <span className="text-xs text-slate-500">/ {cap.total_versiculos}</span>
                     </div>
-                  ) : (
-                    getCapitulosCurso(inscripcionActiva.curso_id).map((cap) => {
-                      const val = Number(progresoDraft[cap.id] || 0)
-                      const completo = val >= cap.total_versiculos
-                      return (
-                        <div
-                          key={cap.id}
-                          className={`flex items-center justify-between gap-2 px-4 py-2.5 text-sm ${
-                            completo ? 'bg-emerald-50/50' : ''
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <span className="font-semibold text-slate-700">Cap. {cap.numero}</span>
-                            <span className="text-slate-500 text-xs block truncate">
-                              {cap.titulo}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <input
-                              type="number"
-                              min="0"
-                              max={cap.total_versiculos}
-                              disabled={soloLectura}
-                              value={val}
-                              onChange={(e) =>
-                                setProgresoDraft({
-                                  ...progresoDraft,
-                                  [cap.id]: e.target.value,
-                                })
-                              }
-                              className="w-16 px-2 py-1 border border-slate-300 rounded-lg text-sm text-center"
-                            />
-                            <span className="text-xs text-slate-500">
-                              / {cap.total_versiculos}
-                            </span>
-                            {!soloLectura && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setProgresoDraft({
-                                    ...progresoDraft,
-                                    [cap.id]: cap.total_versiculos,
-                                  })
-                                }
-                                className="text-[11px] px-2 py-1 bg-slate-100 hover:bg-emerald-100 text-slate-600 hover:text-emerald-700 rounded"
-                                title="Marcar todos los versículos"
-                              >
-                                Todo
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      )
-                    })
-                  )}
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+                <div className="p-3 bg-slate-50 rounded-xl space-y-2">
+                  <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+                    <input
+                      type="checkbox"
+                      disabled={soloLectura}
+                      checked={examenesDraft.examen_1_aprobado}
+                      onChange={(e) =>
+                        setExamenesDraft((p) => ({ ...p, examen_1_aprobado: e.target.checked }))
+                      }
+                    />
+                    Examen 1 aprobado
+                  </label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    placeholder="Nota (opcional)"
+                    disabled={soloLectura}
+                    value={examenesDraft.examen_1_nota}
+                    onChange={(e) =>
+                      setExamenesDraft((p) => ({ ...p, examen_1_nota: e.target.value }))
+                    }
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm bg-white"
+                  />
+                </div>
+
+                <div className="p-3 bg-slate-50 rounded-xl space-y-2">
+                  <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+                    <input
+                      type="checkbox"
+                      disabled={soloLectura}
+                      checked={examenesDraft.examen_2_aprobado}
+                      onChange={(e) =>
+                        setExamenesDraft((p) => ({ ...p, examen_2_aprobado: e.target.checked }))
+                      }
+                    />
+                    Examen 2 aprobado
+                  </label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    placeholder="Nota (opcional)"
+                    disabled={soloLectura}
+                    value={examenesDraft.examen_2_nota}
+                    onChange={(e) =>
+                      setExamenesDraft((p) => ({ ...p, examen_2_nota: e.target.value }))
+                    }
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm bg-white"
+                  />
                 </div>
               </div>
-            </div>
 
-            <div className="flex justify-end gap-2 px-6 py-4 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setInscripcionActiva(null)}
-                className="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-lg"
-              >
-                {soloLectura ? 'Cerrar' : 'Cancelar'}
-              </button>
-              {!soloLectura && (
+              <div className="flex justify-end gap-2 pt-2">
                 <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-4 py-2 text-sm text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg flex items-center gap-1.5 disabled:opacity-50"
+                  type="button"
+                  onClick={() => setInscripcionActiva(null)}
+                  className="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-lg"
                 >
-                  <Save size={15} />
-                  {saving ? 'Guardando...' : 'Guardar Progreso'}
+                  Cerrar
                 </button>
-              )}
-            </div>
-          </form>
+                {!soloLectura && (
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-sm text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg disabled:opacity-50"
+                  >
+                    <Save size={15} />
+                    {saving ? 'Guardando...' : 'Guardar progreso'}
+                  </button>
+                )}
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>
