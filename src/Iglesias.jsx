@@ -1,7 +1,17 @@
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { supabase } from './supabaseClient'
-import { Church, Plus, Pencil, Trash2, X, Search } from 'lucide-react'
+import {
+  Church,
+  Plus,
+  Pencil,
+  Trash2,
+  X,
+  Search,
+  ChevronLeft,
+  ChevronRight,
+  RotateCcw,
+} from 'lucide-react'
 import { validarEmail, validarTelefono, limpiarTelefonoInput } from './validaciones'
 
 export default function Iglesias() {
@@ -9,6 +19,15 @@ export default function Iglesias() {
   const [loading, setLoading] = useState(true)
   const [busqueda, setBusqueda] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
+
+  // Filtros por columna
+  const [filtroPais, setFiltroPais] = useState('')
+  const [filtroCiudad, setFiltroCiudad] = useState('')
+  const [filtroEstado, setFiltroEstado] = useState('todos') // 'todos' | 'activas' | 'inactivas'
+
+  // Paginación
+  const [paginaActual, setPaginaActual] = useState(1)
+  const [tamanoPagina, setTamanoPagina] = useState(10)
 
   const [modalAbierto, setModalAbierto] = useState(false)
   const [editandoId, setEditandoId] = useState(null)
@@ -29,7 +48,7 @@ export default function Iglesias() {
   const [buscandoPastor, setBuscandoPastor] = useState(false)
   const [mostrarListaPastor, setMostrarListaPastor] = useState(false)
 
-  // Refs y posición para el Portal (Opción 2)
+  // Refs y posición para el Portal
   const inputPastorRef = useRef(null)
   const dropdownRef = useRef(null)
   const [dropdownPos, setDropdownPos] = useState({
@@ -43,7 +62,7 @@ export default function Iglesias() {
     if (!inputPastorRef.current) return
     const rect = inputPastorRef.current.getBoundingClientRect()
     const espacioAbajo = window.innerHeight - rect.bottom
-    const alturaEstimada = 200
+    const alturaEstimada = 240
     const openUp = espacioAbajo < alturaEstimada && rect.top > espacioAbajo
 
     setDropdownPos({
@@ -81,16 +100,11 @@ export default function Iglesias() {
   const cargarIglesias = async () => {
     setLoading(true)
     setErrorMsg('')
-    let query = supabase
+    const { data, error } = await supabase
       .from('iglesias')
       .select('*, pastor_miembro:miembros!iglesias_pastor_id_fkey(id, nombre_completo)')
       .order('nombre', { ascending: true })
 
-    if (busqueda.trim() !== '') {
-      query = query.ilike('nombre', `%${busqueda.trim()}%`)
-    }
-
-    const { data, error } = await query
     if (error) {
       setErrorMsg('Error al cargar iglesias: ' + error.message)
     } else {
@@ -100,11 +114,88 @@ export default function Iglesias() {
   }
 
   useEffect(() => {
-    const timer = setTimeout(cargarIglesias, 300)
-    return () => clearTimeout(timer)
-  }, [busqueda])
+    cargarIglesias()
+  }, [])
 
-  // Búsqueda en tiempo real de miembros de ESA iglesia para asignar como pastor
+  // Opciones únicas para filtros de País y Ciudad
+  const opcionesPais = useMemo(() => {
+    const setPaises = new Set(
+      iglesias.map((ig) => (ig.pais || '').trim()).filter(Boolean)
+    )
+    return Array.from(setPaises).sort((a, b) => a.localeCompare(b))
+  }, [iglesias])
+
+  const opcionesCiudad = useMemo(() => {
+    const base = filtroPais
+      ? iglesias.filter((ig) => (ig.pais || '').trim() === filtroPais)
+      : iglesias
+    const setCiudades = new Set(
+      base.map((ig) => (ig.ciudad || '').trim()).filter(Boolean)
+    )
+    return Array.from(setCiudades).sort((a, b) => a.localeCompare(b))
+  }, [iglesias, filtroPais])
+
+  // Filtrado por búsqueda + columnas
+  const iglesiasFiltradas = useMemo(() => {
+    const q = busqueda.trim().toLowerCase()
+    return iglesias.filter((ig) => {
+      if (q && !(ig.nombre || '').toLowerCase().includes(q)) return false
+      if (filtroPais && (ig.pais || '').trim() !== filtroPais) return false
+      if (filtroCiudad && (ig.ciudad || '').trim() !== filtroCiudad) return false
+      if (filtroEstado === 'activas' && !ig.activo) return false
+      if (filtroEstado === 'inactivas' && ig.activo) return false
+      return true
+    })
+  }, [iglesias, busqueda, filtroPais, filtroCiudad, filtroEstado])
+
+  const totalRegistros = iglesiasFiltradas.length
+  const totalPaginas = Math.max(1, Math.ceil(totalRegistros / tamanoPagina))
+
+  useEffect(() => {
+    if (paginaActual > totalPaginas) {
+      setPaginaActual(totalPaginas)
+    }
+  }, [paginaActual, totalPaginas])
+
+  const indiceInicio = (paginaActual - 1) * tamanoPagina
+  const indiceFin = Math.min(indiceInicio + tamanoPagina, totalRegistros)
+
+  const iglesiasPaginadas = useMemo(
+    () => iglesiasFiltradas.slice(indiceInicio, indiceFin),
+    [iglesiasFiltradas, indiceInicio, indiceFin]
+  )
+
+  const paginasVisibles = useMemo(() => {
+    if (totalPaginas <= 7) {
+      return Array.from({ length: totalPaginas }, (_, i) => i + 1)
+    }
+    const paginas = new Set([
+      1,
+      totalPaginas,
+      paginaActual - 1,
+      paginaActual,
+      paginaActual + 1,
+    ])
+    return Array.from(paginas)
+      .filter((p) => p >= 1 && p <= totalPaginas)
+      .sort((a, b) => a - b)
+  }, [totalPaginas, paginaActual])
+
+  const hayFiltrosActivos =
+    busqueda.trim() !== '' ||
+    filtroPais !== '' ||
+    filtroCiudad !== '' ||
+    filtroEstado !== 'todos'
+
+  const limpiarFiltros = () => {
+    setBusqueda('')
+    setFiltroPais('')
+    setFiltroCiudad('')
+    setFiltroEstado('todos')
+    setPaginaActual(1)
+  }
+
+  // Búsqueda en tiempo real de miembros de ESA iglesia (hasta 50 para mostrar más opciones)
   useEffect(() => {
     if (!modalAbierto || !editandoId || !mostrarListaPastor) return
 
@@ -115,7 +206,7 @@ export default function Iglesias() {
         .select('id, nombre_completo, telefono')
         .eq('iglesia_id', editandoId)
         .order('nombre_completo', { ascending: true })
-        .limit(10)
+        .limit(50)
 
       if (busquedaPastor.trim() !== '') {
         query = query.ilike('nombre_completo', `%${busquedaPastor.trim()}%`)
@@ -232,7 +323,9 @@ export default function Iglesias() {
   }
 
   const eliminarIglesia = async (ig) => {
-    const ok = window.confirm(`¿Eliminar la iglesia "${ig.nombre}"? Esta acción no se puede deshacer.`)
+    const ok = window.confirm(
+      `¿Eliminar la iglesia "${ig.nombre}"? Esta acción no se puede deshacer.`
+    )
     if (!ok) return
 
     const { error } = await supabase.from('iglesias').delete().eq('id', ig.id)
@@ -253,7 +346,9 @@ export default function Iglesias() {
             Iglesias
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            {iglesias.length} {iglesias.length === 1 ? 'iglesia registrada' : 'iglesias registradas'}
+            {totalRegistros}{' '}
+            {totalRegistros === 1 ? 'iglesia encontrada' : 'iglesias encontradas'}
+            {hayFiltrosActivos && ` (de ${iglesias.length} totales)`}
           </p>
         </div>
 
@@ -266,16 +361,97 @@ export default function Iglesias() {
         </button>
       </div>
 
-      {/* Buscador */}
-      <div className="mb-4 relative max-w-md">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-        <input
-          type="text"
-          value={busqueda}
-          onChange={(e) => setBusqueda(e.target.value)}
-          placeholder="Buscar iglesia por nombre..."
-          className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-        />
+      {/* Buscador y filtros por columna */}
+      <div className="mb-4 flex flex-wrap items-center gap-2.5">
+        <div className="relative flex-1 min-w-[220px] max-w-md">
+          <Search
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+            size={18}
+          />
+          <input
+            type="text"
+            value={busqueda}
+            onChange={(e) => {
+              setBusqueda(e.target.value)
+              setPaginaActual(1)
+            }}
+            placeholder="Buscar iglesia por nombre..."
+            className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+        </div>
+
+        <select
+          value={filtroPais}
+          onChange={(e) => {
+            setFiltroPais(e.target.value)
+            setFiltroCiudad('')
+            setPaginaActual(1)
+          }}
+          className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        >
+          <option value="">Todos los países</option>
+          {opcionesPais.map((pais) => (
+            <option key={pais} value={pais}>
+              {pais}
+            </option>
+          ))}
+        </select>
+
+        <select
+          value={filtroCiudad}
+          onChange={(e) => {
+            setFiltroCiudad(e.target.value)
+            setPaginaActual(1)
+          }}
+          className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        >
+          <option value="">Todas las ciudades</option>
+          {opcionesCiudad.map((ciudad) => (
+            <option key={ciudad} value={ciudad}>
+              {ciudad}
+            </option>
+          ))}
+        </select>
+
+        <select
+          value={filtroEstado}
+          onChange={(e) => {
+            setFiltroEstado(e.target.value)
+            setPaginaActual(1)
+          }}
+          className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        >
+          <option value="todos">Todos los estados</option>
+          <option value="activas">Activas</option>
+          <option value="inactivas">Inactivas</option>
+        </select>
+
+        {hayFiltrosActivos && (
+          <button
+            type="button"
+            onClick={limpiarFiltros}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-sm text-slate-600 hover:text-slate-900 bg-white border border-slate-200 rounded-lg transition"
+          >
+            <RotateCcw size={14} />
+            Limpiar
+          </button>
+        )}
+
+        <div className="ml-auto flex items-center gap-2 text-sm text-slate-600">
+          <span>Mostrar:</span>
+          <select
+            value={tamanoPagina}
+            onChange={(e) => {
+              setTamanoPagina(Number(e.target.value))
+              setPaginaActual(1)
+            }}
+            className="px-2.5 py-2 bg-white border border-slate-200 rounded-lg text-sm"
+          >
+            <option value={10}>10</option>
+            <option value={20}>20</option>
+            <option value={50}>50</option>
+          </select>
+        </div>
       </div>
 
       {errorMsg && !modalAbierto && (
@@ -305,14 +481,14 @@ export default function Iglesias() {
                     Cargando iglesias...
                   </td>
                 </tr>
-              ) : iglesias.length === 0 ? (
+              ) : iglesiasPaginadas.length === 0 ? (
                 <tr>
                   <td colSpan="6" className="py-8 text-center text-slate-400">
                     No se encontraron iglesias.
                   </td>
                 </tr>
               ) : (
-                iglesias.map((ig) => (
+                iglesiasPaginadas.map((ig) => (
                   <tr key={ig.id} className="hover:bg-slate-50/70 transition">
                     <td className="py-3.5 px-4 font-medium text-slate-800">{ig.nombre}</td>
                     <td className="py-3.5 px-4 text-slate-600">{ig.pais || '—'}</td>
@@ -357,6 +533,69 @@ export default function Iglesias() {
             </tbody>
           </table>
         </div>
+
+        {/* Barra de paginación */}
+        <div className="px-4 py-3 border-t border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-sm text-slate-600">
+          <div>
+            {totalRegistros === 0 ? (
+              'Mostrando 0 resultados'
+            ) : (
+              <>
+                Mostrando{' '}
+                <span className="font-semibold text-slate-900">
+                  {indiceInicio + 1}–{indiceFin}
+                </span>{' '}
+                de{' '}
+                <span className="font-semibold text-slate-900">
+                  {totalRegistros}
+                </span>
+              </>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              disabled={paginaActual <= 1}
+              onClick={() => setPaginaActual((p) => Math.max(1, p - 1))}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:pointer-events-none"
+            >
+              <ChevronLeft size={16} />
+              Anterior
+            </button>
+
+            {paginasVisibles.map((num, idx) => {
+              const prev = paginasVisibles[idx - 1]
+              const mostrarPuntos = prev && num - prev > 1
+              return (
+                <span key={num} className="inline-flex items-center gap-1">
+                  {mostrarPuntos && <span className="px-2 text-slate-400">…</span>}
+                  <button
+                    type="button"
+                    onClick={() => setPaginaActual(num)}
+                    className={`min-w-[36px] px-2.5 py-1.5 rounded-lg border text-sm font-medium transition ${
+                      paginaActual === num
+                        ? 'bg-indigo-600 border-indigo-600 text-white'
+                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {num}
+                  </button>
+                </span>
+              )
+            })}
+
+            <button
+              type="button"
+              disabled={paginaActual >= totalPaginas}
+              onClick={() => setPaginaActual((p) => Math.min(totalPaginas, p + 1))}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:pointer-events-none"
+            >
+              Siguiente
+              <ChevronRight size={16} />
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* Modal Crear / Editar */}
@@ -380,7 +619,7 @@ export default function Iglesias() {
               </button>
             </div>
 
-            {/* Body con scroll (cierra el portal al hacer scroll para no despegarse) */}
+            {/* Body con scroll */}
             <form
               id="form-iglesia"
               onSubmit={guardarIglesia}
@@ -394,7 +633,9 @@ export default function Iglesias() {
               )}
 
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Nombre *</label>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Nombre *
+                </label>
                 <input
                   type="text"
                   required
@@ -415,7 +656,9 @@ export default function Iglesias() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">Ciudad</label>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    Ciudad
+                  </label>
                   <input
                     type="text"
                     value={form.ciudad}
@@ -436,7 +679,9 @@ export default function Iglesias() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">Teléfono</label>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    Teléfono
+                  </label>
                   <input
                     type="text"
                     value={form.telefono}
@@ -545,12 +790,16 @@ export default function Iglesias() {
                 : 'auto',
               zIndex: 9999,
             }}
-            className="bg-white border border-slate-200 rounded-lg shadow-xl max-h-48 overflow-y-auto divide-y divide-slate-100"
+            className="bg-white border border-slate-200 rounded-lg shadow-xl max-h-60 overflow-y-auto divide-y divide-slate-100"
           >
             {buscandoPastor ? (
-              <div className="px-3 py-2.5 text-sm text-slate-400">Buscando miembros...</div>
+              <div className="px-3 py-2.5 text-sm text-slate-400">
+                Buscando miembros...
+              </div>
             ) : resultadosPastor.length === 0 ? (
-              <div className="px-3 py-2.5 text-sm text-slate-400">No se encontraron miembros.</div>
+              <div className="px-3 py-2.5 text-sm text-slate-400">
+                No se encontraron miembros.
+              </div>
             ) : (
               resultadosPastor.map((m) => (
                 <button
