@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './supabaseClient'
 import { validarEmail, validarTelefono, limpiarTelefonoInput } from './validaciones'
 import {
@@ -48,6 +48,21 @@ export default function Miembros({ user }) {
     iglesia_id: esSuperAdmin ? '' : miIglesiaId || '',
     clase_id: '',
   })
+
+  // Combobox buscable de iglesia dentro del modal
+  const [busquedaIglesiaModal, setBusquedaIglesiaModal] = useState('')
+  const [dropdownIglesiaModalAbierto, setDropdownIglesiaModalAbierto] = useState(false)
+  const iglesiaModalRef = useRef(null)
+
+  useEffect(() => {
+    const cerrarAlClickFuera = (e) => {
+      if (iglesiaModalRef.current && !iglesiaModalRef.current.contains(e.target)) {
+        setDropdownIglesiaModalAbierto(false)
+      }
+    }
+    document.addEventListener('mousedown', cerrarAlClickFuera)
+    return () => document.removeEventListener('mousedown', cerrarAlClickFuera)
+  }, [])
 
   const cargarIglesias = async () => {
     if (!esSuperAdmin) return
@@ -139,6 +154,12 @@ export default function Miembros({ user }) {
       .sort((a, b) => a.nombre.localeCompare(b.nombre))
   }, [iglesias, miembros])
 
+  const iglesiasModalFiltradas = useMemo(() => {
+    const q = busquedaIglesiaModal.trim().toLowerCase()
+    if (!q) return iglesias
+    return iglesias.filter((ig) => (ig.nombre || '').toLowerCase().includes(q))
+  }, [iglesias, busquedaIglesiaModal])
+
   const miembrosFiltrados = useMemo(() => {
     return miembros.filter((m) => {
       if (esSuperAdmin && filtroIglesia && String(m.iglesia_id) !== String(filtroIglesia)) {
@@ -211,6 +232,8 @@ export default function Miembros({ user }) {
       iglesia_id: esSuperAdmin ? (iglesias[0]?.id || '') : miIglesiaId || '',
       clase_id: '',
     })
+    setBusquedaIglesiaModal('')
+    setDropdownIglesiaModalAbierto(false)
     setModalAbierto(true)
   }
 
@@ -227,11 +250,14 @@ export default function Miembros({ user }) {
       iglesia_id: m.iglesia_id || '',
       clase_id: m.clase_id || '',
     })
+    setBusquedaIglesiaModal('')
+    setDropdownIglesiaModalAbierto(false)
     setModalAbierto(true)
   }
 
   const cerrarModal = () => {
     setModalAbierto(false)
+    setDropdownIglesiaModalAbierto(false)
     setErrorMsg('')
   }
 
@@ -318,7 +344,6 @@ export default function Miembros({ user }) {
           Nuevo Miembro
         </button>
       </div>
-
 
       {/* Buscador y filtros por columna alineados en una fila (igual que Iglesias) */}
       <div className="mb-5 flex flex-wrap items-center gap-2.5">
@@ -622,25 +647,93 @@ export default function Miembros({ user }) {
               </div>
 
               {esSuperAdmin && (
-                <div>
+                <div ref={iglesiaModalRef} className="relative">
                   <label className="block text-sm font-medium text-slate-700 mb-1">
                     Iglesia *
                   </label>
-                  <select
+                  <div className="flex items-center border border-slate-300 rounded-lg overflow-hidden bg-white focus-within:ring-2 focus-within:ring-indigo-500">
+                    <input
+                      type="text"
+                      value={
+                        dropdownIglesiaModalAbierto
+                          ? busquedaIglesiaModal
+                          : iglesias.find((ig) => ig.id === form.iglesia_id)?.nombre || ''
+                      }
+                      placeholder="Buscar iglesia..."
+                      onFocus={() => {
+                        setBusquedaIglesiaModal('')
+                        setDropdownIglesiaModalAbierto(true)
+                      }}
+                      onChange={(e) => {
+                        setBusquedaIglesiaModal(e.target.value)
+                        setDropdownIglesiaModalAbierto(true)
+                      }}
+                      className="w-full px-3 py-2 text-sm text-slate-800 focus:outline-none"
+                    />
+                    {form.iglesia_id && (
+                      <button
+                        type="button"
+                        title="Limpiar iglesia"
+                        onClick={() => {
+                          setForm((prev) => ({ ...prev, iglesia_id: '', clase_id: '' }))
+                          setBusquedaIglesiaModal('')
+                        }}
+                        className="px-2 text-slate-400 hover:text-slate-700"
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setDropdownIglesiaModalAbierto((prev) => !prev)}
+                      className="px-2.5 py-2 text-slate-500 hover:bg-slate-50 border-l border-slate-200 text-xs"
+                    >
+                      ▾
+                    </button>
+                  </div>
+
+                  <input
+                    type="text"
                     required
                     value={form.iglesia_id}
-                    onChange={(e) =>
-                      setForm({ ...form, iglesia_id: e.target.value, clase_id: '' })
-                    }
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  >
-                    <option value="">Selecciona una iglesia...</option>
-                    {iglesias.map((ig) => (
-                      <option key={ig.id} value={ig.id}>
-                        {ig.nombre}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={() => {}}
+                    className="sr-only"
+                    tabIndex={-1}
+                  />
+
+                  {dropdownIglesiaModalAbierto && (
+                    <div className="absolute left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-lg z-50 py-1">
+                      {iglesiasModalFiltradas.length === 0 ? (
+                        <div className="px-3 py-2 text-xs text-slate-400">
+                          Sin coincidencias
+                        </div>
+                      ) : (
+                        iglesiasModalFiltradas.map((ig) => (
+                          <button
+                            key={ig.id}
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              setForm((prev) => ({
+                                ...prev,
+                                iglesia_id: ig.id,
+                                clase_id: '',
+                              }))
+                              setBusquedaIglesiaModal(ig.nombre)
+                              setDropdownIglesiaModalAbierto(false)
+                            }}
+                            className={`w-full text-left px-3 py-2 text-sm hover:bg-indigo-50 ${
+                              form.iglesia_id === ig.id
+                                ? 'bg-indigo-50 font-semibold text-indigo-700'
+                                : 'text-slate-700'
+                            }`}
+                          >
+                            {ig.nombre}
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
