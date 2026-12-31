@@ -36,7 +36,12 @@ const MESES = [
   'Dic',
 ]
 
-function GraficaComparativaLineas({ anioPrincipal, anioComparar, seriePrincipal, serieComparar }) {
+function GraficaComparativaLineas({
+  anioPrincipal,
+  anioComparar,
+  seriePrincipal,
+  serieComparar,
+}) {
   const ancho = 720
   const alto = 240
   const padLeft = 48
@@ -44,12 +49,7 @@ function GraficaComparativaLineas({ anioPrincipal, anioComparar, seriePrincipal,
   const padTop = 20
   const padBottom = 34
 
-  const maxValor = Math.max(
-    1,
-    ...seriePrincipal,
-    ...serieComparar
-  )
-
+  const maxValor = Math.max(1, ...seriePrincipal, ...serieComparar)
   const utilW = ancho - padLeft - padRight
   const utilH = alto - padTop - padBottom
 
@@ -64,7 +64,9 @@ function GraficaComparativaLineas({ anioPrincipal, anioComparar, seriePrincipal,
   const puntosB = construirPuntos(serieComparar)
 
   const toPath = (pts) =>
-    pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ')
+    pts
+      .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+      .join(' ')
 
   const lineasGuia = [0, 0.25, 0.5, 0.75, 1]
 
@@ -169,7 +171,7 @@ export default function Dashboard({
 
   const [anio, setAnio] = useState(anioActual)
   const [anioComparar, setAnioComparar] = useState(anioActual - 1)
-  const [mes, setMes] = useState('todos') // 'todos' o 0..11
+  const [mes, setMes] = useState('todos')
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState('')
 
@@ -184,7 +186,7 @@ export default function Dashboard({
     cursosTabla: [],
   })
 
-  // Cargar catálogo de iglesias solo para super_admin
+  // Solo super_admin ve el catálogo completo de iglesias
   useEffect(() => {
     if (!esSuperAdmin) {
       setIglesiaSeleccionada(iglesiaId || '')
@@ -262,7 +264,7 @@ export default function Dashboard({
         resMinisterios,
         resClases,
         resCursos,
-        resMiembroCursos,
+        resInscripciones,
         resCultosA,
         resCultosB,
         resSesiones,
@@ -273,11 +275,11 @@ export default function Dashboard({
         ),
         aplicarFiltroIglesia(supabase.from('ministerios').select('id, nombre')),
         aplicarFiltroIglesia(supabase.from('clases').select('id, nombre')),
+        aplicarFiltroIglesia(supabase.from('fuente_luz_cursos').select('id, nombre')),
         aplicarFiltroIglesia(
-          supabase.from('cursos_fuente_luz').select('id, nombre')
-        ),
-        aplicarFiltroIglesia(
-          supabase.from('miembro_cursos').select('curso_id, miembro_id, estado')
+          supabase
+            .from('fuente_luz_inscripciones')
+            .select('curso_id, miembro_id, estado')
         ),
         aplicarFiltroIglesia(
           supabase
@@ -298,7 +300,9 @@ export default function Dashboard({
         aplicarFiltroIglesia(
           supabase
             .from('sesiones_lista')
-            .select('id, fecha, tipo, clase_id, titulo, invitados_varones, invitados_mujeres')
+            .select(
+              'id, fecha, tipo, clase_id, titulo, invitados_varones, invitados_mujeres'
+            )
             .gte('fecha', inicioA)
             .lte('fecha', finA)
         ),
@@ -310,7 +314,7 @@ export default function Dashboard({
         resMinisterios.error,
         resClases.error,
         resCursos.error,
-        resMiembroCursos.error,
+        resInscripciones.error,
         resCultosA.error,
         resCultosB.error,
         resSesiones.error,
@@ -355,11 +359,18 @@ export default function Dashboard({
 
       // Conteos por Curso (Fuente de Luz)
       const conteoCurso = new Map()
-      for (const mc of resMiembroCursos.data || []) {
-        const prev = conteoCurso.get(mc.curso_id) || { total: 0, concluidos: 0 }
+      for (const ins of resInscripciones.data || []) {
+        const prev = conteoCurso.get(ins.curso_id) || { total: 0, concluidos: 0 }
         prev.total += 1
-        if (mc.estado === 'concluido') prev.concluidos += 1
-        conteoCurso.set(mc.curso_id, prev)
+        const estado = String(ins.estado || '').trim().toLowerCase()
+        if (
+          estado === 'concluido' ||
+          estado === 'graduado' ||
+          estado === 'completado'
+        ) {
+          prev.concluidos += 1
+        }
+        conteoCurso.set(ins.curso_id, prev)
       }
       const cursosTabla = (resCursos.data || [])
         .map((c) => ({
@@ -420,7 +431,6 @@ export default function Dashboard({
     let totalSalvos = 0
     let totalBautismos = 0
     let totalAsistencia = 0
-    const porServicio = new Map()
 
     for (const r of registrosFiltrados) {
       const varones = Number(r.varones || 0)
@@ -436,13 +446,6 @@ export default function Dashboard({
       totalSalvos += Number(r.salvos || 0)
       totalBautismos += Number(r.bautismos || 0)
       totalAsistencia += totalFila
-
-      const nombre =
-        r.servicio === 'Otros' && r.servicio_otro ? r.servicio_otro : r.servicio
-      const prev = porServicio.get(nombre) || { servicio: nombre, registros: 0, total: 0 }
-      prev.registros += 1
-      prev.total += totalFila
-      porServicio.set(nombre, prev)
     }
 
     const promedioAsistencia = registrosFiltrados.length
@@ -465,7 +468,6 @@ export default function Dashboard({
       totalNinos,
       totalSalvos,
       totalBautismos,
-      servicios: Array.from(porServicio.values()).sort((a, b) => b.total - a.total),
     }
   }, [datos, mes])
 
@@ -515,7 +517,6 @@ export default function Dashboard({
             Filtros:
           </div>
 
-          {/* Buscador de iglesias solo para super_admin */}
           {esSuperAdmin && (
             <div ref={inputIglesiaRef} className="relative">
               <Search
@@ -558,7 +559,6 @@ export default function Dashboard({
             </div>
           )}
 
-          {/* Mes */}
           <select
             value={mes}
             onChange={(e) => setMes(e.target.value)}
@@ -572,7 +572,6 @@ export default function Dashboard({
             ))}
           </select>
 
-          {/* Año principal */}
           <select
             value={anio}
             onChange={(e) => setAnio(Number(e.target.value))}
@@ -587,7 +586,6 @@ export default function Dashboard({
             )}
           </select>
 
-          {/* Año comparación */}
           <select
             value={anioComparar}
             onChange={(e) => setAnioComparar(Number(e.target.value))}
@@ -671,7 +669,9 @@ export default function Dashboard({
             <Sparkles size={18} color={COLORES_SERIE.acentoLuz} />
           </div>
           <p className="text-3xl font-bold text-slate-800 mt-2">
-            {loading ? '—' : (metricas.totalSalvos + metricas.totalBautismos).toLocaleString()}
+            {loading
+              ? '—'
+              : (metricas.totalSalvos + metricas.totalBautismos).toLocaleString()}
           </p>
           <p className="text-xs text-slate-500 mt-1">
             Salvos: {metricas.totalSalvos} · Bautismos: {metricas.totalBautismos}
@@ -701,7 +701,7 @@ export default function Dashboard({
             </span>
             <span className="inline-flex items-center gap-1.5 text-slate-700">
               <span
-                className="w-3 h-1 rounded-full inline-block border-b border-dashed"
+                className="w-3 h-1 rounded-full inline-block"
                 style={{ backgroundColor: COLORES_SERIE.comparativa }}
               />
               {anioComparar}
