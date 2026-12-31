@@ -319,19 +319,23 @@ export default function Miembros({ user }) {
         </button>
       </div>
 
-      <div className="relative mb-3">
-        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-        <input
-          type="text"
-          value={busqueda}
-          onChange={(e) => setBusqueda(e.target.value)}
-          placeholder="Buscar miembro por nombre..."
-          className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm"
-        />
-      </div>
 
-      {/* Filtros por columna: Clase, Iglesia (super_admin) y Estado */}
+      {/* Buscador y filtros por columna alineados en una fila (igual que Iglesias) */}
       <div className="mb-5 flex flex-wrap items-center gap-2.5">
+        <div className="relative flex-1 min-w-[220px] max-w-md">
+          <Search
+            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+            size={18}
+          />
+          <input
+            type="text"
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            placeholder="Buscar miembro por nombre..."
+            className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+        </div>
+
         <select
           value={filtroClase}
           onChange={(e) => {
