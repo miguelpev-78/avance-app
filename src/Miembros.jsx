@@ -98,7 +98,7 @@ export default function Miembros({
     let query = supabase
       .from('miembros')
       .select(
-        'id, iglesia_id, nombre_completo, telefono, correo, activo, iglesia:iglesias(id, nombre)'
+        'id, iglesia_id, nombre_completo, telefono, correo, activo, iglesia:iglesias!miembros_iglesia_id_fkey(id, nombre)'
       )
       .order('nombre_completo', { ascending: true })
 
@@ -127,14 +127,19 @@ export default function Miembros({
     cargarMiembros()
   }, [esSuperAdmin, iglesiaFiltro, iglesiaIdUsuario])
 
+  const mapaIglesias = useMemo(
+    () => new Map(iglesias.map((ig) => [ig.id, ig])),
+    [iglesias]
+  )
+
   const iglesiaFiltroObj = useMemo(
-    () => iglesias.find((ig) => ig.id === iglesiaFiltro) || null,
-    [iglesias, iglesiaFiltro]
+    () => mapaIglesias.get(iglesiaFiltro) || null,
+    [mapaIglesias, iglesiaFiltro]
   )
 
   const iglesiaModalObj = useMemo(
-    () => iglesias.find((ig) => ig.id === form.iglesia_id) || null,
-    [iglesias, form.iglesia_id]
+    () => mapaIglesias.get(form.iglesia_id) || null,
+    [mapaIglesias, form.iglesia_id]
   )
 
   const iglesiasFiltroLista = useMemo(() => {
@@ -159,11 +164,13 @@ export default function Miembros({
       if (filtroEstado === 'activos' && m.activo === false) return false
       if (filtroEstado === 'inactivos' && m.activo !== false) return false
       if (!q) return true
-      return [m.nombre_completo, m.telefono, m.correo, m.iglesia?.nombre]
+      const nombreIglesia =
+        m.iglesia?.nombre || mapaIglesias.get(m.iglesia_id)?.nombre || ''
+      return [m.nombre_completo, m.telefono, m.correo, nombreIglesia]
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(q))
     })
-  }, [miembros, busqueda, filtroEstado])
+  }, [miembros, busqueda, filtroEstado, mapaIglesias])
 
   const totalPaginas = Math.max(
     1,
@@ -202,7 +209,7 @@ export default function Miembros({
     const iglesiaDefecto = esSuperAdmin
       ? iglesiaFiltro || ''
       : iglesiaIdUsuario || ''
-    const igObj = iglesias.find((ig) => ig.id === iglesiaDefecto)
+    const igObj = mapaIglesias.get(iglesiaDefecto)
     setForm({
       ...FORM_INICIAL,
       iglesia_id: iglesiaDefecto,
@@ -470,7 +477,9 @@ export default function Miembros({
                     </td>
                     {esSuperAdmin && (
                       <td className="py-3 px-4 text-slate-600">
-                        {m.iglesia?.nombre || '—'}
+                        {m.iglesia?.nombre ||
+                          mapaIglesias.get(m.iglesia_id)?.nombre ||
+                          '—'}
                       </td>
                     )}
                     <td className="py-3 px-4 text-slate-600">
