@@ -22,7 +22,6 @@ export default function Iglesias() {
 
   // Filtros por columna
   const [filtroPais, setFiltroPais] = useState('')
-  const [filtroCiudad, setFiltroCiudad] = useState('')
   const [filtroEstado, setFiltroEstado] = useState('todos') // 'todos' | 'activas' | 'inactivas'
 
   // Paginación
@@ -117,7 +116,7 @@ export default function Iglesias() {
     cargarIglesias()
   }, [])
 
-  // Opciones únicas para filtros de País y Ciudad
+  // Opciones únicas para filtro de País
   const opcionesPais = useMemo(() => {
     const setPaises = new Set(
       iglesias.map((ig) => (ig.pais || '').trim()).filter(Boolean)
@@ -125,28 +124,17 @@ export default function Iglesias() {
     return Array.from(setPaises).sort((a, b) => a.localeCompare(b))
   }, [iglesias])
 
-  const opcionesCiudad = useMemo(() => {
-    const base = filtroPais
-      ? iglesias.filter((ig) => (ig.pais || '').trim() === filtroPais)
-      : iglesias
-    const setCiudades = new Set(
-      base.map((ig) => (ig.ciudad || '').trim()).filter(Boolean)
-    )
-    return Array.from(setCiudades).sort((a, b) => a.localeCompare(b))
-  }, [iglesias, filtroPais])
-
   // Filtrado por búsqueda + columnas
   const iglesiasFiltradas = useMemo(() => {
     const q = busqueda.trim().toLowerCase()
     return iglesias.filter((ig) => {
       if (q && !(ig.nombre || '').toLowerCase().includes(q)) return false
       if (filtroPais && (ig.pais || '').trim() !== filtroPais) return false
-      if (filtroCiudad && (ig.ciudad || '').trim() !== filtroCiudad) return false
       if (filtroEstado === 'activas' && !ig.activo) return false
       if (filtroEstado === 'inactivas' && ig.activo) return false
       return true
     })
-  }, [iglesias, busqueda, filtroPais, filtroCiudad, filtroEstado])
+  }, [iglesias, busqueda, filtroPais, filtroEstado])
 
   const totalRegistros = iglesiasFiltradas.length
   const totalPaginas = Math.max(1, Math.ceil(totalRegistros / tamanoPagina))
@@ -182,15 +170,11 @@ export default function Iglesias() {
   }, [totalPaginas, paginaActual])
 
   const hayFiltrosActivos =
-    busqueda.trim() !== '' ||
-    filtroPais !== '' ||
-    filtroCiudad !== '' ||
-    filtroEstado !== 'todos'
+    busqueda.trim() !== '' || filtroPais !== '' || filtroEstado !== 'todos'
 
   const limpiarFiltros = () => {
     setBusqueda('')
     setFiltroPais('')
-    setFiltroCiudad('')
     setFiltroEstado('todos')
     setPaginaActual(1)
   }
@@ -384,7 +368,6 @@ export default function Iglesias() {
           value={filtroPais}
           onChange={(e) => {
             setFiltroPais(e.target.value)
-            setFiltroCiudad('')
             setPaginaActual(1)
           }}
           className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
@@ -393,22 +376,6 @@ export default function Iglesias() {
           {opcionesPais.map((pais) => (
             <option key={pais} value={pais}>
               {pais}
-            </option>
-          ))}
-        </select>
-
-        <select
-          value={filtroCiudad}
-          onChange={(e) => {
-            setFiltroCiudad(e.target.value)
-            setPaginaActual(1)
-          }}
-          className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-        >
-          <option value="">Todas las ciudades</option>
-          {opcionesCiudad.map((ciudad) => (
-            <option key={ciudad} value={ciudad}>
-              {ciudad}
             </option>
           ))}
         </select>
