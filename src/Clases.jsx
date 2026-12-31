@@ -5,15 +5,18 @@ import Paginacion from './Paginacion'
 
 const POR_PAGINA = 10
 
-const calcularAsistentesSesion = (s) => {
-  if (typeof s.total_asistentes === 'number') return s.total_asistentes
-  return (
-    Number(s.varones || 0) +
-    Number(s.mujeres || 0) +
-    Number(s.ninos || 0) +
-    Number(s.invitados_varones || 0) +
-    Number(s.invitados_mujeres || 0)
-  )
+const calcularInvitadosSesion = (s) =>
+  Number(s.invitados_varones || 0) + Number(s.invitados_mujeres || 0)
+
+const obtenerNombreMaestro = (m) => {
+  if (!m) return ''
+  const nombre =
+    m.nombre_completo ||
+    m.nombre ||
+    [m.nombres, m.apellidos].filter(Boolean).join(' ').trim()
+  if (nombre) return nombre
+  if (m.email) return m.email.split('@')[0]
+  return ''
 }
 
 export default function Clases({ user }) {
@@ -82,13 +85,10 @@ export default function Clases({ user }) {
     const finAnio = `${anioActual}-12-31`
 
     const [resMiembros, resSesiones] = await Promise.all([
-      supabase
-        .from('miembros')
-        .select('id, clase_id, activo')
-        .in('clase_id', idsClases),
+      supabase.from('miembros').select('id, clase_id, activo').in('clase_id', idsClases),
       supabase
         .from('sesiones_lista')
-        .select('id, clase_id, fecha, varones, mujeres, ninos, invitados_varones, invitados_mujeres')
+        .select('id, clase_id, fecha, invitados_varones, invitados_mujeres')
         .in('clase_id', idsClases)
         .gte('fecha', inicioAnio)
         .lte('fecha', finAnio),
@@ -160,7 +160,7 @@ export default function Clases({ user }) {
         activos: 0,
         inactivos: 0,
         sesiones: 0,
-        sumaAsistencia: 0,
+        sumaInvitados: 0,
       }
       if (m.activo === false) prev.inactivos += 1
       else prev.activos += 1
@@ -173,23 +173,23 @@ export default function Clases({ user }) {
         activos: 0,
         inactivos: 0,
         sesiones: 0,
-        sumaAsistencia: 0,
+        sumaInvitados: 0,
       }
       prev.sesiones += 1
-      prev.sumaAsistencia += calcularAsistentesSesion(s)
+      prev.sumaInvitados += calcularInvitadosSesion(s)
       mapa.set(s.clase_id, prev)
     }
 
     return mapa
   }, [miembrosClase, sesionesClase])
 
-  const mapaMaestros = useMemo(
-    () => new Map(maestros.map((m) => [m.id, m])),
-    [maestros]
-  )
+  const mapaMaestros = useMemo(() => new Map(maestros.map((m) => [m.id, m])), [maestros])
 
   const maestrosForm = useMemo(
-    () => maestros.filter((m) => !form.iglesia_id || !m.iglesia_id || m.iglesia_id === form.iglesia_id),
+    () =>
+      maestros.filter(
+        (m) => !form.iglesia_id || !m.iglesia_id || m.iglesia_id === form.iglesia_id
+      ),
     [maestros, form.iglesia_id]
   )
 
@@ -290,10 +290,17 @@ export default function Clases({ user }) {
     return 'Sin rango definido'
   }
 
-  const obtenerCorreoMaestro = (maestroId) => {
-    if (!maestroId) return 'Sin asignar'
+  const renderMaestro = (maestroId) => {
+    if (!maestroId) return <span className="text-slate-400">Sin asignar</span>
     const m = mapaMaestros.get(maestroId)
-    return m ? m.email : 'Asignado'
+    if (!m) return <span className="text-slate-600">Asignado</span>
+    const nombre = obtenerNombreMaestro(m)
+    return (
+      <div>
+        <div className="font-medium text-slate-800">{nombre}</div>
+        {m.email && <div className="text-xs text-slate-500">{m.email}</div>}
+      </div>
+    )
   }
 
   const totalPaginas = Math.ceil(clases.length / POR_PAGINA)
@@ -368,11 +375,11 @@ export default function Clases({ user }) {
                       activos: 0,
                       inactivos: 0,
                       sesiones: 0,
-                      sumaAsistencia: 0,
+                      sumaInvitados: 0,
                     }
-                    const promedio =
+                    const promInvitados =
                       stats.sesiones > 0
-                        ? (stats.sumaAsistencia / stats.sesiones).toFixed(1)
+                        ? (stats.sumaInvitados / stats.sesiones).toFixed(1)
                         : '0.0'
 
                     return (
@@ -381,9 +388,7 @@ export default function Clases({ user }) {
                         <td className="py-3 px-4 text-slate-600">
                           {formatearRango(clase.edad_min, clase.edad_max)}
                         </td>
-                        <td className="py-3 px-4 text-slate-600">
-                          {obtenerCorreoMaestro(clase.maestro_id)}
-                        </td>
+                        <td className="py-3 px-4">{renderMaestro(clase.maestro_id)}</td>
                         {esSuperAdmin && (
                           <td className="py-3 px-4 text-slate-600">
                             {clase.iglesias?.nombre || '-'}
@@ -397,7 +402,9 @@ export default function Clases({ user }) {
                         </td>
                         <td className="py-3 px-4 text-center">
                           <div className="font-semibold text-slate-800">{stats.sesiones}</div>
-                          <div className="text-[11px] text-slate-500">Prom: {promedio}</div>
+                          <div className="text-[11px] text-slate-500">
+                            Inv. prom: {promInvitados}
+                          </div>
                         </td>
                         <td className="py-3 px-4">
                           <span
@@ -541,11 +548,14 @@ export default function Clases({ user }) {
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 >
                   <option value="">Sin asignar</option>
-                  {maestrosForm.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.email} ({m.rol})
-                    </option>
-                  ))}
+                  {maestrosForm.map((m) => {
+                    const nombre = obtenerNombreMaestro(m)
+                    return (
+                      <option key={m.id} value={m.id}>
+                        {nombre ? `${nombre} (${m.email})` : m.email}
+                      </option>
+                    )
+                  })}
                 </select>
               </div>
 
