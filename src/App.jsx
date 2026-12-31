@@ -6,7 +6,6 @@ import Miembros from './Miembros'
 import Clases from './Clases'
 import Ministerios from './Ministerios'
 import Asistencia from './Asistencia'
-import Usuarios from './Usuarios'
 import FuenteDeLuz from './FuenteDeLuz'
 import {
   LayoutDashboard,
@@ -15,11 +14,10 @@ import {
   BookOpen,
   HandHeart,
   CalendarCheck,
+  Sparkles,
   LogOut,
   Menu,
   X,
-  ShieldCheck,
-  Flame,
 } from 'lucide-react'
 
 export default function App() {
@@ -27,6 +25,13 @@ export default function App() {
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState('dashboard')
   const [menuAbierto, setMenuAbierto] = useState(false)
+
+  // Estado para recuperación de contraseña
+  const [modoRecuperacion, setModoRecuperacion] = useState(false)
+  const [nuevaPassword, setNuevaPassword] = useState('')
+  const [confirmarPassword, setConfirmarPassword] = useState('')
+  const [guardandoPassword, setGuardandoPassword] = useState(false)
+  const [errorPassword, setErrorPassword] = useState('')
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -36,22 +41,57 @@ export default function App() {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
       setSession(session)
+
+      if (event === 'PASSWORD_RECOVERY') {
+        setModoRecuperacion(true)
+        setErrorPassword('')
+        if (window.location.hash) {
+          window.history.replaceState(
+            null,
+            '',
+            window.location.pathname + window.location.search
+          )
+        }
+      }
     })
 
     return () => subscription.unsubscribe()
   }, [])
 
-  const cerrarSesion = async () => {
-    try {
-      await supabase.auth.signOut({ scope: 'local' })
-    } catch {
-      // Ignorar si el token ya no existe en el servidor
-    } finally {
-      setSession(null)
-      setActiveTab('dashboard')
+  const manejarCambioPassword = async (e) => {
+    e.preventDefault()
+    setErrorPassword('')
+
+    if (nuevaPassword.length < 6) {
+      setErrorPassword('La contraseña debe tener al menos 6 caracteres.')
+      return
     }
+    if (nuevaPassword !== confirmarPassword) {
+      setErrorPassword('Las contraseñas no coinciden.')
+      return
+    }
+
+    setGuardandoPassword(true)
+    const { error } = await supabase.auth.updateUser({ password: nuevaPassword })
+    setGuardandoPassword(false)
+
+    if (error) {
+      setErrorPassword('No se pudo actualizar: ' + error.message)
+      return
+    }
+
+    setModoRecuperacion(false)
+    setNuevaPassword('')
+    setConfirmarPassword('')
+    await supabase.auth.signOut()
+    alert('Contraseña actualizada. Inicia sesión nuevamente.')
+  }
+
+  const cerrarSesion = async () => {
+    setModoRecuperacion(false)
+    await supabase.auth.signOut()
   }
 
   if (loading) {
@@ -66,49 +106,105 @@ export default function App() {
     return <Login />
   }
 
-  const user = session.user
-  const meta = user?.app_metadata || {}
+  // Bloquea el acceso directo al panel mientras se completa el restablecimiento
+  if (modoRecuperacion) {
+    return (
+      <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
+        <form
+          onSubmit={manejarCambioPassword}
+          className="bg-white w-full max-w-md p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4"
+        >
+          <h1 className="text-xl font-bold text-slate-800">Restablecer contraseña</h1>
+          <p className="text-sm text-slate-500">
+            Cuenta:{' '}
+            <span className="font-medium text-slate-700">{session.user?.email}</span>
+          </p>
 
-  // Normalización de los 5 roles
-  const rawRol = String(meta.rol || 'estandar').toLowerCase()
-  const rol =
-    rawRol === 'admin_iglesia'
-      ? 'admin'
-      : rawRol === 'maestro'
-      ? 'estandar'
-      : rawRol
+          {errorPassword && (
+            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
+              {errorPassword}
+            </div>
+          )}
 
-  const esSuperAdmin = rol === 'super_admin'
-  const esAdmin = esSuperAdmin || rol === 'admin'
-  const esPrivilegiado = rol === 'privilegiado'
-  const esEstandar = rol === 'estandar'
-  const esCliente = rol === 'cliente'
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Nueva contraseña
+            </label>
+            <input
+              type="password"
+              required
+              value={nuevaPassword}
+              onChange={(e) => setNuevaPassword(e.target.value)}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
 
-  const tipoEstandar = String(meta.tipo_estandar || 'maestro').toLowerCase() // 'maestro' | 'ujier'
-  const modulosPermitidos = Array.isArray(meta.modulos_permitidos)
-    ? meta.modulos_permitidos
-    : []
-  const iglesiaId = meta.iglesia_id || null
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Confirmar contraseña
+            </label>
+            <input
+              type="password"
+              required
+              value={confirmarPassword}
+              onChange={(e) => setConfirmarPassword(e.target.value)}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
 
-  // Función central para saber qué módulos puede ver cada usuario
-  const puedeVer = (modulo) => {
-    if (esAdmin) return true
-    if (esEstandar) return modulo === 'asistencia'
-    if (esPrivilegiado || esCliente) return modulosPermitidos.includes(modulo)
-    return false
+          <button
+            type="submit"
+            disabled={guardandoPassword}
+            className="w-full py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-sm transition disabled:opacity-50"
+          >
+            {guardandoPassword ? 'Guardando...' : 'Guardar nueva contraseña'}
+          </button>
+
+          <button
+            type="button"
+            onClick={cerrarSesion}
+            className="w-full py-2 rounded-lg text-sm text-slate-500 hover:bg-slate-100 transition"
+          >
+            Cancelar y cerrar sesión
+          </button>
+        </form>
+      </div>
+    )
   }
 
-  const etiquetaRol = esSuperAdmin
-    ? 'Super Admin'
-    : rol === 'admin'
-    ? 'Admin Iglesia'
-    : esPrivilegiado
-    ? 'Privilegiado'
-    : esCliente
-    ? 'Cliente (Solo lectura)'
-    : tipoEstandar === 'ujier'
-    ? 'Estándar (Ujier)'
-    : 'Estándar (Maestro)'
+  const user = session.user
+  const meta = user?.app_metadata || {}
+  const rol = meta.rol || 'estandar'
+  const modulosPermitidos = Array.isArray(meta.modulos_permitidos)
+    ? meta.modulos_permitidos
+    : null
+  const tipoEstandar = meta.tipo_estandar || null
+  const iglesiaId = meta.iglesia_id || null
+
+  const esSuperAdmin = rol === 'super_admin'
+  const esAdmin = rol === 'admin' || rol === 'admin_iglesia'
+  const esPrivilegiado = rol === 'privilegiado'
+  const esCliente = rol === 'cliente'
+  const soloLectura = esCliente
+
+  const etiquetaRol =
+    rol === 'super_admin'
+      ? 'Super Admin'
+      : esAdmin
+      ? 'Admin Iglesia'
+      : esPrivilegiado
+      ? 'Privilegiado'
+      : esCliente
+      ? 'Cliente'
+      : 'Estándar'
+
+  const puedeVer = (modulo) => {
+    if (esSuperAdmin || esAdmin || esCliente) return true
+    if (Array.isArray(modulosPermitidos)) {
+      return modulosPermitidos.includes(modulo)
+    }
+    return true
+  }
 
   const irA = (tab) => {
     setActiveTab(tab)
@@ -144,7 +240,7 @@ export default function App() {
         />
       )}
 
-      {/* Menú lateral: desplegable en móvil, fijo en escritorio */}
+      {/* Menú lateral */}
       <aside
         className={`fixed inset-y-0 left-0 z-50 w-64 bg-slate-900 text-white flex flex-col transform transition-transform duration-200 ease-in-out md:static md:translate-x-0 ${
           menuAbierto ? 'translate-x-0' : '-translate-x-full'
@@ -177,13 +273,6 @@ export default function App() {
             </button>
           )}
 
-          {esAdmin && (
-            <button onClick={() => irA('usuarios')} className={navItemClass('usuarios')}>
-              <ShieldCheck size={18} />
-              Usuarios
-            </button>
-          )}
-
           {puedeVer('miembros') && (
             <button onClick={() => irA('miembros')} className={navItemClass('miembros')}>
               <Users size={18} />
@@ -199,23 +288,32 @@ export default function App() {
           )}
 
           {puedeVer('ministerios') && (
-            <button onClick={() => irA('ministerios')} className={navItemClass('ministerios')}>
+            <button
+              onClick={() => irA('ministerios')}
+              className={navItemClass('ministerios')}
+            >
               <HandHeart size={18} />
               Ministerios
             </button>
           )}
 
-          {puedeVer('fuente_luz') && (
-            <button onClick={() => irA('fuente_luz')} className={navItemClass('fuente_luz')}>
-              <Flame size={18} />
-              Fuente de Luz
+          {puedeVer('asistencia') && (
+            <button
+              onClick={() => irA('asistencia')}
+              className={navItemClass('asistencia')}
+            >
+              <CalendarCheck size={18} />
+              Asistencia
             </button>
           )}
 
-          {puedeVer('asistencia') && (
-            <button onClick={() => irA('asistencia')} className={navItemClass('asistencia')}>
-              <CalendarCheck size={18} />
-              Asistencia
+          {puedeVer('fuente_de_luz') && (
+            <button
+              onClick={() => irA('fuente_de_luz')}
+              className={navItemClass('fuente_de_luz')}
+            >
+              <Sparkles size={18} />
+              Fuente de Luz
             </button>
           )}
         </nav>
@@ -238,7 +336,8 @@ export default function App() {
           <div>
             <h1 className="text-2xl font-bold text-slate-800">Bienvenido a APPAVANCE</h1>
             <p className="text-sm text-slate-500 mt-1">
-              Sesión iniciada como <span className="font-medium text-slate-700">{user.email}</span>
+              Sesión iniciada como{' '}
+              <span className="font-medium text-slate-700">{user.email}</span>
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mt-6">
@@ -252,19 +351,8 @@ export default function App() {
                   <p className="text-xs text-slate-500 uppercase font-semibold">
                     ID de Iglesia (JWT)
                   </p>
-                  <p className="text-xs font-mono text-slate-700 mt-2 break-all">{iglesiaId}</p>
-                </div>
-              )}
-
-              {(esPrivilegiado || esCliente) && (
-                <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                  <p className="text-xs text-slate-500 uppercase font-semibold">
-                    Módulos asignados
-                  </p>
-                  <p className="text-sm font-medium text-slate-700 mt-2">
-                    {modulosPermitidos.length > 0
-                      ? modulosPermitidos.join(', ')
-                      : 'Ninguno asignado'}
+                  <p className="text-xs font-mono text-slate-700 mt-2 break-all">
+                    {iglesiaId}
                   </p>
                 </div>
               )}
@@ -273,26 +361,30 @@ export default function App() {
         )}
 
         {activeTab === 'iglesias' && esSuperAdmin && <Iglesias />}
-        {activeTab === 'usuarios' && esAdmin && <Usuarios user={user} />}
         {activeTab === 'miembros' && puedeVer('miembros') && (
-          <Miembros user={user} soloLectura={esCliente} />
+          <Miembros user={user} soloLectura={soloLectura} />
         )}
         {activeTab === 'clases' && puedeVer('clases') && (
-          <Clases user={user} soloLectura={esCliente} />
+          <Clases user={user} soloLectura={soloLectura} />
         )}
         {activeTab === 'ministerios' && puedeVer('ministerios') && (
-          <Ministerios user={user} soloLectura={esCliente} />
-        )}
-        {activeTab === 'fuente_luz' && puedeVer('fuente_luz') && (
-          <FuenteDeLuz user={user} soloLectura={esCliente} />
+          <Ministerios user={user} soloLectura={soloLectura} />
         )}
         {activeTab === 'asistencia' && puedeVer('asistencia') && (
           <Asistencia
             iglesiaId={iglesiaId}
             userRol={rol}
             userId={user.id}
+            soloLectura={soloLectura}
             tipoEstandar={tipoEstandar}
-            soloLectura={esCliente}
+          />
+        )}
+        {activeTab === 'fuente_de_luz' && puedeVer('fuente_de_luz') && (
+          <FuenteDeLuz
+            user={user}
+            iglesiaId={iglesiaId}
+            rol={rol}
+            soloLectura={soloLectura}
           />
         )}
       </main>
