@@ -1,10 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { supabase } from './supabaseClient'
 import { validarEmail, validarTelefono, limpiarTelefonoInput } from './validaciones'
-import { Users, Plus, Pencil, Trash2, X, Search, CheckCircle2 } from 'lucide-react'
-import Paginacion from './Paginacion'
-
-const POR_PAGINA = 10
+import {
+  Users,
+  Plus,
+  Pencil,
+  Trash2,
+  X,
+  Search,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  RotateCcw,
+} from 'lucide-react'
 
 export default function Miembros({ user }) {
   const rol = user?.app_metadata?.rol || 'admin'
@@ -17,7 +25,15 @@ export default function Miembros({ user }) {
   const [loading, setLoading] = useState(true)
   const [busqueda, setBusqueda] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
-  const [pagina, setPagina] = useState(1)
+
+  // Filtros por columna: clase, iglesia (super_admin) y estado
+  const [filtroClase, setFiltroClase] = useState('')
+  const [filtroIglesia, setFiltroIglesia] = useState('')
+  const [filtroEstado, setFiltroEstado] = useState('todos') // 'todos' | 'activos' | 'inactivos'
+
+  // Paginación (misma estructura de Iglesias)
+  const [paginaActual, setPaginaActual] = useState(1)
+  const [tamanoPagina, setTamanoPagina] = useState(10)
 
   const [modalAbierto, setModalAbierto] = useState(false)
   const [editandoId, setEditandoId] = useState(null)
@@ -83,7 +99,7 @@ export default function Miembros({ user }) {
   }, [esSuperAdmin])
 
   useEffect(() => {
-    setPagina(1)
+    setPaginaActual(1)
     const timer = setTimeout(cargarMiembros, 300)
     return () => clearTimeout(timer)
   }, [busqueda])
@@ -94,6 +110,93 @@ export default function Miembros({ user }) {
     const idIglesia = esSuperAdmin ? form.iglesia_id : (miIglesiaId || form.iglesia_id)
     cargarClases(idIglesia)
   }, [form.iglesia_id, modalAbierto, esSuperAdmin, miIglesiaId])
+
+  const opcionesClase = useMemo(() => {
+    const base = esSuperAdmin && filtroIglesia
+      ? miembros.filter((m) => String(m.iglesia_id) === String(filtroIglesia))
+      : miembros
+    const mapa = new Map()
+    base.forEach((m) => {
+      if (m.clase_id && m.clases?.nombre) {
+        mapa.set(String(m.clase_id), m.clases.nombre)
+      }
+    })
+    return Array.from(mapa.entries())
+      .map(([id, nombre]) => ({ id, nombre }))
+      .sort((a, b) => a.nombre.localeCompare(b.nombre))
+  }, [miembros, esSuperAdmin, filtroIglesia])
+
+  const opcionesIglesia = useMemo(() => {
+    const mapa = new Map()
+    iglesias.forEach((ig) => mapa.set(String(ig.id), ig.nombre))
+    miembros.forEach((m) => {
+      if (m.iglesia_id && m.iglesias?.nombre) {
+        mapa.set(String(m.iglesia_id), m.iglesias.nombre)
+      }
+    })
+    return Array.from(mapa.entries())
+      .map(([id, nombre]) => ({ id, nombre }))
+      .sort((a, b) => a.nombre.localeCompare(b.nombre))
+  }, [iglesias, miembros])
+
+  const miembrosFiltrados = useMemo(() => {
+    return miembros.filter((m) => {
+      if (esSuperAdmin && filtroIglesia && String(m.iglesia_id) !== String(filtroIglesia)) {
+        return false
+      }
+      if (filtroClase && String(m.clase_id || '') !== String(filtroClase)) {
+        return false
+      }
+      if (filtroEstado === 'activos' && !m.activo) return false
+      if (filtroEstado === 'inactivos' && m.activo) return false
+      return true
+    })
+  }, [miembros, esSuperAdmin, filtroIglesia, filtroClase, filtroEstado])
+
+  const totalRegistros = miembrosFiltrados.length
+  const totalPaginas = Math.max(1, Math.ceil(totalRegistros / tamanoPagina))
+
+  useEffect(() => {
+    if (paginaActual > totalPaginas) {
+      setPaginaActual(totalPaginas)
+    }
+  }, [paginaActual, totalPaginas])
+
+  const indiceInicio = (paginaActual - 1) * tamanoPagina
+  const indiceFin = Math.min(indiceInicio + tamanoPagina, totalRegistros)
+
+  const miembrosPaginados = useMemo(
+    () => miembrosFiltrados.slice(indiceInicio, indiceFin),
+    [miembrosFiltrados, indiceInicio, indiceFin]
+  )
+
+  const paginasVisibles = useMemo(() => {
+    if (totalPaginas <= 7) {
+      return Array.from({ length: totalPaginas }, (_, i) => i + 1)
+    }
+    const paginas = new Set([
+      1,
+      totalPaginas,
+      paginaActual - 1,
+      paginaActual,
+      paginaActual + 1,
+    ])
+    return Array.from(paginas)
+      .filter((p) => p >= 1 && p <= totalPaginas)
+      .sort((a, b) => a - b)
+  }, [totalPaginas, paginaActual])
+
+  const hayFiltrosActivos =
+    filtroClase !== '' ||
+    (esSuperAdmin && filtroIglesia !== '') ||
+    filtroEstado !== 'todos'
+
+  const limpiarFiltros = () => {
+    setFiltroClase('')
+    setFiltroIglesia('')
+    setFiltroEstado('todos')
+    setPaginaActual(1)
+  }
 
   const abrirNuevo = () => {
     setErrorMsg('')
@@ -193,12 +296,6 @@ export default function Miembros({ user }) {
     }
   }
 
-  const totalPaginas = Math.ceil(miembros.length / POR_PAGINA)
-  const miembrosPaginados = miembros.slice(
-    (pagina - 1) * POR_PAGINA,
-    pagina * POR_PAGINA
-  )
-
   return (
     <div>
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
@@ -208,7 +305,8 @@ export default function Miembros({ user }) {
             Miembros
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            {miembros.length} {miembros.length === 1 ? 'miembro registrado' : 'miembros registrados'}
+            {totalRegistros} {totalRegistros === 1 ? 'miembro registrado' : 'miembros registrados'}
+            {hayFiltrosActivos && ` (de ${miembros.length} totales)`}
           </p>
         </div>
 
@@ -221,7 +319,7 @@ export default function Miembros({ user }) {
         </button>
       </div>
 
-      <div className="relative mb-5">
+      <div className="relative mb-3">
         <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
         <input
           type="text"
@@ -230,6 +328,84 @@ export default function Miembros({ user }) {
           placeholder="Buscar miembro por nombre..."
           className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm"
         />
+      </div>
+
+      {/* Filtros por columna: Clase, Iglesia (super_admin) y Estado */}
+      <div className="mb-5 flex flex-wrap items-center gap-2.5">
+        <select
+          value={filtroClase}
+          onChange={(e) => {
+            setFiltroClase(e.target.value)
+            setPaginaActual(1)
+          }}
+          className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        >
+          <option value="">Todas las clases</option>
+          {opcionesClase.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.nombre}
+            </option>
+          ))}
+        </select>
+
+        {esSuperAdmin && (
+          <select
+            value={filtroIglesia}
+            onChange={(e) => {
+              setFiltroIglesia(e.target.value)
+              setFiltroClase('')
+              setPaginaActual(1)
+            }}
+            className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          >
+            <option value="">Todas las iglesias</option>
+            {opcionesIglesia.map((ig) => (
+              <option key={ig.id} value={ig.id}>
+                {ig.nombre}
+              </option>
+            ))}
+          </select>
+        )}
+
+        <select
+          value={filtroEstado}
+          onChange={(e) => {
+            setFiltroEstado(e.target.value)
+            setPaginaActual(1)
+          }}
+          className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        >
+          <option value="todos">Todos los estados</option>
+          <option value="activos">Activos</option>
+          <option value="inactivos">Inactivos</option>
+        </select>
+
+        {hayFiltrosActivos && (
+          <button
+            type="button"
+            onClick={limpiarFiltros}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-sm text-slate-600 hover:text-slate-900 bg-white border border-slate-200 rounded-lg transition"
+          >
+            <RotateCcw size={14} />
+            Limpiar
+          </button>
+        )}
+
+        <div className="ml-auto flex items-center gap-2 text-sm text-slate-600">
+          <span>Mostrar:</span>
+          <select
+            value={tamanoPagina}
+            onChange={(e) => {
+              setTamanoPagina(Number(e.target.value))
+              setPaginaActual(1)
+            }}
+            className="px-2.5 py-2 bg-white border border-slate-200 rounded-lg text-sm"
+          >
+            <option value={10}>10</option>
+            <option value={20}>20</option>
+            <option value={50}>50</option>
+          </select>
+        </div>
       </div>
 
       {errorMsg && !modalAbierto && (
@@ -241,7 +417,7 @@ export default function Miembros({ user }) {
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         {loading ? (
           <div className="p-8 text-center text-slate-500 text-sm">Cargando miembros...</div>
-        ) : miembros.length === 0 ? (
+        ) : miembrosFiltrados.length === 0 ? (
           <div className="p-8 text-center text-slate-500 text-sm">Aún no hay miembros registrados.</div>
         ) : (
           <>
@@ -317,13 +493,67 @@ export default function Miembros({ user }) {
               </table>
             </div>
 
-            <Paginacion
-              pagina={pagina}
-              totalPaginas={totalPaginas}
-              totalItems={miembros.length}
-              porPagina={POR_PAGINA}
-              onChange={setPagina}
-            />
+            <div className="px-4 py-3 border-t border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-sm text-slate-600">
+              <div>
+                {totalRegistros === 0 ? (
+                  'Mostrando 0 resultados'
+                ) : (
+                  <>
+                    Mostrando{' '}
+                    <span className="font-semibold text-slate-900">
+                      {indiceInicio + 1}–{indiceFin}
+                    </span>{' '}
+                    de{' '}
+                    <span className="font-semibold text-slate-900">
+                      {totalRegistros}
+                    </span>
+                  </>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={paginaActual <= 1}
+                  onClick={() => setPaginaActual((p) => Math.max(1, p - 1))}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:pointer-events-none"
+                >
+                  <ChevronLeft size={16} />
+                  Anterior
+                </button>
+
+                {paginasVisibles.map((num, idx) => {
+                  const prev = paginasVisibles[idx - 1]
+                  const mostrarPuntos = prev && num - prev > 1
+                  return (
+                    <span key={num} className="inline-flex items-center gap-1">
+                      {mostrarPuntos && <span className="px-2 text-slate-400">…</span>}
+                      <button
+                        type="button"
+                        onClick={() => setPaginaActual(num)}
+                        className={`min-w-[36px] px-2.5 py-1.5 rounded-lg border text-sm font-medium transition ${
+                          paginaActual === num
+                            ? 'bg-indigo-600 border-indigo-600 text-white'
+                            : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        {num}
+                      </button>
+                    </span>
+                  )
+                })}
+
+                <button
+                  type="button"
+                  disabled={paginaActual >= totalPaginas}
+                  onClick={() => setPaginaActual((p) => Math.min(totalPaginas, p + 1))}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:pointer-events-none"
+                >
+                  Siguiente
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+            </div>
           </>
         )}
       </div>
